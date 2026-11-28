@@ -98,6 +98,9 @@ header:has(.tabs) > .badge { margin-left: 0; }
 .token-usage caption, .token-usage th { text-align: left; }
 .token-usage th, .token-usage td { padding-right: 12px; }
 .token-usage td { text-align: right; font-variant-numeric: tabular-nums; }
+.openai-quota { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid #29333f; }
+.openai-quota button { margin-left: 6px; padding: 4px 8px; font: inherit; }
+.openai-quota ul { margin: 4px 0; padding-left: 18px; }
 .conversation-context > span { margin-left: auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
 .conversation-context .conversation-title { margin-left: 0; max-width: none; min-width: 0; flex: 1; }
 .sign-out { font-size: 12px; padding: 8px 10px; white-space: nowrap; }
