@@ -8,7 +8,7 @@ The API reuses the existing browser session or `Authorization: Bearer <existing 
 
 - **status**: schema version, slot, process uptime and capability flags, not dependency health.
 - **config**: `model` is the legacy fallback (environment > saved > Pi) for existing unpinned threads. `newThreads` is the new-thread-only default, its source, revision, and environment lock status. An unspecified Pi model remains null.
-- **sessions**: loaded agents on this instance, bounded by capacity, including runtime model/source, busy/available state, viewer references and ownership. No messages, prompts, titles, tool output or history; no cross-slot inventory. Reading does not acquire an agent.
+- **sessions**: loaded agents on this instance, bounded by capacity, including runtime model/source, busy/available state, viewer references, ownership, and any `restartBlocker` for each thread. No messages, prompts, titles, tool output or history; no cross-slot inventory. Reading does not acquire an agent.
 
 Use `nookctl status|config|sessions` in the image, or `npm run ops -- status` in a checkout. The CLI reads `ACCESS_TOKEN_FILE`, defaults to `http://127.0.0.1:${PORT:-3000}`, and accepts an explicit `NOOKFRAME_API_URL` origin. Remote origins require HTTPS; redirects are refused and requests time out after ten seconds. Never pass tokens in arguments.
 

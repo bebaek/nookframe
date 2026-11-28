@@ -97,7 +97,7 @@ const jobRunner = process.env.NOOKFRAME_JOBS_SLOT && process.env.NOOKFRAME_JOBS_
 const mailScheduler = new MailScheduler(mailStore, join(root, 'dist/mail/cli.js'), publicOrigin);
 const modelOperations = new ModelOperations(stateDir, agentDir, process.env, id => workspace.operationWorkspace(id), !!existingPi);
 const app = createApp(workspace, {
-  modelOperations, restartProbe: () => draining() ? { pid: process.pid, idle: workspace.operationSessions().sessions.every(s => !s.busy && s.available) } : undefined,
+  modelOperations, restartProbe: () => draining() ? { pid: process.pid, status: workspace.restartStatus() } : undefined,
   token, localAccess, origin: publicOrigin, allowedOrigins, promptExamples, presence,
   operations: {
     status: () => ({ schemaVersion: 1, slot: process.env.NOOKFRAME_SLOT ?? null, uptimeSeconds: Math.floor(process.uptime()),

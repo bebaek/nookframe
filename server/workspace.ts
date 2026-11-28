@@ -11,7 +11,8 @@ import { ResponseImages } from './response-images.js';
 import { notificationSummary } from '../shared/notification-summary.js';
 import { parseClientContext, type ClientContext } from '../shared/client-context.js';
 
-export type Agent = Pick<RpcClient, 'onEvent' | 'getSessionStats' | 'getState' | 'getEntries' | 'prompt' | 'clearQueue' | 'abort' | 'stop' | 'getAvailableModels' | 'setModel' | 'switchSession'>;
+export type Agent = Pick<RpcClient, 'onEvent' | 'getSessionStats' | 'getState' | 'getEntries' | 'prompt' | 'clearQueue' | 'abort' | 'stop' | 'getAvailableModels' | 'setModel' | 'switchSession'> & { hasExited?(): boolean };
+export type RestartBlocker = 'busy' | 'unconfirmed';
 const clip = (text: string) => text.length > 24000 ? text.slice(0, 24000) + '\n[display truncated]' : text;
 function contentText(content: unknown): string {
   if (typeof content === 'string') return clip(content);
@@ -141,6 +142,11 @@ export class Workspace {
   }
 
   get idle() { return !this.state.backgroundRun && !this.state.busy && !this.stopping && !this.state.modelChanging && !this.state.threadChanging; }
+  get restartBlocker(): RestartBlocker | undefined {
+    if (this.closingAgent) return 'busy';
+    if (!this.state.available) return this.agent.hasExited?.() === true ? undefined : 'unconfirmed';
+    if (!this.idle) return 'busy';
+  }
 
   searchThreads(query: string) { return this.threads?.list(query) ?? Promise.resolve([]); }
   assertThread(id: unknown) {
@@ -440,14 +446,18 @@ export class Workspace {
   }
 
   private closePromise?: Promise<void>;
+  private closingAgent = false;
   close(): Promise<void> { return this.closePromise ??= this.shutdown(); }
   private async shutdown() {
-    this.state.available = false;
-    if (this.heartbeat) clearInterval(this.heartbeat);
-    if (this.state.busy) {
-      try { await this.abortAgent(); } catch { /* Keep interruption marker. */ }
-    }
-    this.unsubscribe();
-    await this.agent.stop();
+    this.closingAgent = true;
+    try {
+      this.state.available = false;
+      if (this.heartbeat) clearInterval(this.heartbeat);
+      if (this.state.busy) {
+        try { await this.abortAgent(); } catch { /* Keep interruption marker. */ }
+      }
+      this.unsubscribe();
+      await this.agent.stop();
+    } finally { this.closingAgent = false; }
   }
 }

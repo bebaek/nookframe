@@ -3,7 +3,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import lockfile from 'proper-lockfile';
 import type { Snapshot, ThreadChoice } from '../shared/protocol.js';
-import { Workspace } from './workspace.js';
+import { Workspace, type RestartBlocker } from './workspace.js';
 import { Takeovers } from './takeovers.js';
 import type { ThreadStore } from './threads.js';
 import type { ModelSelection } from './models.js';
@@ -85,6 +85,18 @@ export class Workspaces {
     }
     return entry.workspace;
   }
+  private restartBlocker(id: string, entry: Entry): RestartBlocker | undefined {
+    return entry.pendingWorkspace || this.handoffs.has(id) ? 'busy' : entry.workspace.restartBlocker;
+  }
+  restartStatus(): 'idle' | RestartBlocker {
+    let status: 'idle' | RestartBlocker = 'idle';
+    for (const [id, entry] of this.entries) {
+      const blocker = this.restartBlocker(id, entry);
+      if (blocker === 'busy') return blocker;
+      if (blocker) status = blocker;
+    }
+    return status;
+  }
   operationSessions() {
     return {
       scope: 'this-instance-loaded-agents',
@@ -94,7 +106,7 @@ export class Workspaces {
       sessions: [...this.entries].map(([id, entry]) => ({
         id, busy: entry.workspace.state.busy, available: entry.workspace.state.available,
         model: entry.workspace.state.model, modelSource: entry.workspace.state.modelSource,
-        connections: entry.refs, ownsLock: entry.ownsLock(),
+        connections: entry.refs, ownsLock: entry.ownsLock(), restartBlocker: this.restartBlocker(id, entry),
       })),
     };
   }
