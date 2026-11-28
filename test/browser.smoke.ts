@@ -54,7 +54,7 @@ test('mobile browser: chat, independent terminal, reconnect, and real pi TUI', {
   await once(app.server, 'listening');
   const browser = await chromium.launch({ executablePath: process.env.BROWSER_EXECUTABLE_PATH || undefined, headless: true });
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, deviceScaleFactor: 1 });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
     page.setDefaultTimeout(5000);
     page.setDefaultNavigationTimeout(10000);
     const errors: string[] = [];
@@ -104,8 +104,27 @@ test('mobile browser: chat, independent terminal, reconnect, and real pi TUI', {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await mkdir('.local', { recursive: true });
     await page.screenshot({ path: '.local/mobile-smoke.png', fullPage: false });
-    await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
+    const message = page.getByRole('textbox', { name: 'Message', exact: true });
+    await message.fill('Keep this draft');
+    await page.keyboard.press('Control+Shift+Enter');
+    await page.getByRole('tab', { name: 'Terminal', exact: true, selected: true }).waitFor();
     await page.getByText('Connected', { exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea'));
+    const terminal = page.locator('.terminal-screen');
+    await terminal.evaluate(el => el.addEventListener('keydown', event => {
+      if (event instanceof KeyboardEvent && event.key === 'Enter') el.setAttribute('data-enter-received', 'true');
+    }, true));
+    await page.keyboard.press('Meta+Shift+Enter');
+    await page.getByRole('tab', { name: 'Chat', exact: true, selected: true }).waitFor();
+    assert.equal(await terminal.getAttribute('data-enter-received'), null, 'The shortcut must not reach xterm');
+    assert.equal(await message.inputValue(), 'Keep this draft');
+    assert.equal(await message.evaluate(el => el === document.activeElement), true, 'Returning to Chat should focus the composer');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' and keep typing');
+    assert.equal(await message.inputValue(), 'Keep this draft and keep typing');
+    assert.equal(prompts, 1, 'Switching views must not send the draft');
+    await message.fill('');
+    await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
     await page.locator('.xterm-helper-textarea').focus();
     await page.keyboard.type('export TUI_TEST=terminal_survived; printf "terminal_%s\\n" ready');
     await page.keyboard.press('Enter');

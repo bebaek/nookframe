@@ -19,6 +19,7 @@ import { MessageContent, ResponseImages } from './MessageContent';
 import { UserMessageContent } from './UserMessageContent';
 import { PhotoPicker, PhotoPreviews, type DraftPhoto } from './Photos';
 const TerminalPane = lazy(() => import('./TerminalPane').then(module => ({ default: module.TerminalPane })));
+const viewShortcut = { 'aria-keyshortcuts': 'Control+Shift+Enter Meta+Shift+Enter', title: 'Switch views: Ctrl+Shift+Enter / ⌘+Shift+Enter' };
 
 function initialThread() {
   const thread = new URLSearchParams(location.hash.slice(1)).get('thread');
@@ -88,6 +89,30 @@ function App() {
     history.replaceState(null, '', `${location.pathname}${location.search}${hash}`);
   }
   const composer = useRef<HTMLTextAreaElement>(null);
+  const terminalTab = useRef<HTMLButtonElement>(null);
+  const focusChatOnSwitch = useRef(false);
+  useEffect(() => {
+    if (!signedIn || checkingAuth) return;
+    function toggleView(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) ||
+        !event.shiftKey || event.altKey || event.isComposing || event.keyCode === 229 ||
+        document.querySelector('dialog[open], [aria-modal="true"], :popover-open')) return;
+      event.preventDefault();
+      // Capture before xterm can send the shortcut to the shell.
+      event.stopPropagation();
+      if (event.repeat) return;
+      if (tab === 'chat') {
+        terminalTab.current?.focus();
+        setTerminalOpened(true);
+        setTab('terminal');
+      } else {
+        focusChatOnSwitch.current = true;
+        setTab('chat');
+      }
+    }
+    window.addEventListener('keydown', toggleView, true);
+    return () => window.removeEventListener('keydown', toggleView, true);
+  }, [signedIn, checkingAuth, tab]);
   useEffect(() => {
     if (!signedIn || checkingAuth || tab !== 'chat') return;
     function focusComposer(event: KeyboardEvent) {
@@ -113,6 +138,11 @@ function App() {
   const reading = useMobileReading(signedIn && !checkingAuth && tab === 'chat', state?.threadId,
     composerFocused || uploading || photos.length > 0 || !!draft || pending || !connected || !!error || !!state?.notice,
     scroll.transcript, scroll.preservePosition);
+  useLayoutEffect(() => {
+    if (tab !== 'chat' || !focusChatOnSwitch.current) return;
+    focusChatOnSwitch.current = false;
+    composer.current?.focus({ preventScroll: true });
+  }, [tab]);
 
   function lock() {
     inputHistory.reset();
@@ -346,8 +376,8 @@ function App() {
   return <div className={`app${reading.hidden ? ' mobile-reading' : ''}`}>
     <header><h1><span>Nookframe</span></h1>
       {signedIn && <nav className="tabs" role="tablist" aria-label="Workspace views">
-        <button type="button" role="tab" aria-selected={tab === 'chat'} onClick={() => setTab('chat')}>Chat</button>
-        <button type="button" role="tab" aria-selected={tab === 'terminal'} onClick={() => { setTerminalOpened(true); setTab('terminal'); }}>Terminal</button>
+        <button type="button" role="tab" aria-selected={tab === 'chat'} {...viewShortcut} onClick={() => setTab('chat')}>Chat</button>
+        <button ref={terminalTab} type="button" role="tab" aria-selected={tab === 'terminal'} {...viewShortcut} onClick={() => { setTerminalOpened(true); setTab('terminal'); }}>Terminal</button>
       </nav>}
       <span role="status" className={connected ? 'badge online' : 'badge'}>{connected ? runStatus || 'Ready' : signedIn ? 'Connecting…' : 'Locked'}</span>
       {signedIn && <button type="button" className="secondary controls-toggle" aria-label="Workspace controls" popoverTarget="workspace-controls">⋯</button>}

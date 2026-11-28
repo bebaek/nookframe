@@ -245,7 +245,9 @@ depend on remote image availability.
 ## Chat layout and threads
 
 Chat uses one compact header for Chat/Terminal tabs, connection status, and the
-**⋯ Workspace controls** menu. Open that menu for Thread, New thread, Model, and
+**⋯ Workspace controls** menu. Press **Ctrl+Shift+Enter** (**⌘+Shift+Enter** on Mac)
+to switch between Chat and Terminal, even while typing in either view.
+Open the workspace menu for Thread, New thread, Model, and
 Sign out; it overlays the transcript rather than shrinking it. Close with its
 close button, Escape, or a click outside. A small context line identifies the
 active thread/model. The composer starts at one line, grows up to 144px, and keeps
