@@ -306,6 +306,16 @@ test('composer: desktop Enter, multiline, IME, repeat, busy, and mobile', { time
       await input.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(0, 4));
       await input.press('ArrowUp');
       assert.equal(await input.inputValue(), 'protected', 'selected text is not replaced');
+
+      workspace.state.available = false;
+      await page.reload();
+      await page.getByText('Ready', { exact: true }).waitFor();
+      await input.click({ timeout: 3000 });
+      assert.equal(await input.evaluate(el => el === document.activeElement), true);
+      await page.keyboard.type('Draft while unavailable');
+      assert.equal(await input.inputValue(), 'Draft while unavailable');
+      assert.equal(await page.getByRole('button', { name: 'Send', exact: true }).isDisabled(), true);
+      workspace.state.available = true;
       await page.close();
     }
   } finally {
