@@ -1,4 +1,4 @@
-import type { ChildProcess } from 'node:child_process';
+import { ChildProcess } from 'node:child_process';
 import { RpcClient } from '@earendil-works/pi-coding-agent';
 
 // No extension discovery (including builtins), MCP, skills, context or prompts.
@@ -11,6 +11,18 @@ export const backgroundArgs = ['--no-approve', '--no-extensions', '--no-mcp', '-
 // closed if its shape changes. Keep the compatibility test when upgrading Pi.
 export class ConfirmedRpcClient extends RpcClient {
   private confirmedStop?: Promise<void>;
+  // Keep the child reference even if the upstream client clears it during stop.
+  private child?: ChildProcess;
+  override start(): Promise<void> {
+    const started = super.start();
+    const child = (this as unknown as { process?: unknown }).process;
+    if (child instanceof ChildProcess) this.child = child;
+    return started;
+  }
+  hasExited(): boolean {
+    const child = this.child;
+    return !!child && (child.exitCode != null || child.signalCode != null);
+  }
   override stop(): Promise<void> { return this.confirmedStop ??= this.stopConfirmed(); }
   private async stopConfirmed() {
     if (!Object.hasOwn(this, 'process')) throw new Error('Unsupported Pi client; process termination cannot be verified');

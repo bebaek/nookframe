@@ -57,7 +57,11 @@ test('confirmed stop waits for SIGKILL exit when graceful termination is ignored
   try {
     await client.start();
     const child = (client as unknown as { process: ChildProcess }).process;
-    await client.stop();
+    assert.equal(client.hasExited(), false);
+    const stopping = client.stop();
+    assert.equal(client.hasExited(), false, 'sending a signal is not exit confirmation');
+    await stopping;
     assert.equal(child.signalCode, 'SIGKILL');
+    assert.equal(client.hasExited(), true);
   } finally { await client.stop(); await rm(dir, { recursive: true, force: true }); }
 });

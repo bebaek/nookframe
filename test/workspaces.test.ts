@@ -19,10 +19,10 @@ function fixture(max = 4, idleMs = 300_000) {
   const firstFile = store.create();
   persistSession(firstFile, dir);
   const first = store.id(firstFile);
-  const agents = new Map<string, { emit: (event: unknown) => void; prompts: number; stops: number; stateDir: string }>();
+  const agents = new Map<string, { emit: (event: unknown) => void; prompts: number; stops: number; stateDir: string; exited: boolean }>();
   const factory = (file: string, stateDir: string) => {
     let emit: (event: unknown) => void = () => {};
-    const record = { emit: (event: unknown) => emit(event), prompts: 0, stops: 0, stateDir };
+    const record = { emit: (event: unknown) => emit(event), prompts: 0, stops: 0, stateDir, exited: false };
     let model = { provider: 'test', id: 'first' };
     const agent = {
       onEvent(fn: typeof emit) { emit = fn; return () => {}; },
@@ -38,6 +38,7 @@ function fixture(max = 4, idleMs = 300_000) {
       async clearQueue() {},
       async abort() { emit({ type: 'agent_settled' }); },
       async stop() { record.stops++; },
+      hasExited() { return record.exited; },
     } as unknown as Agent;
     agents.set(store.id(file), record);
     const workspace = new Workspace(agent, stateDir, resolveModelSelection(stateDir, dir, {}), store, true);
@@ -46,6 +47,26 @@ function fixture(max = 4, idleMs = 300_000) {
   const pool = new Workspaces(store, first, factory, max, idleMs);
   return { dir, store, first, agents, pool, factory, async close() { await pool.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
+
+test('restart waits for active work and distinguishes unconfirmed agents from exited ones', async () => {
+  const f = fixture();
+  try {
+    await f.pool.initialize();
+    const failed = await f.pool.connect(f.first);
+    const running = await f.pool.connect(undefined, true);
+    assert.equal(f.pool.restartStatus(), 'idle');
+    failed.workspace.state.available = false;
+    assert.equal(f.pool.restartStatus(), 'unconfirmed');
+    assert.equal(f.pool.operationSessions().sessions.find(session => session.id === f.first)?.restartBlocker, 'unconfirmed');
+    running.workspace.state.modelChanging = true;
+    assert.equal(f.pool.restartStatus(), 'busy', 'an override must not bypass known active work');
+    f.agents.get(f.first)!.exited = true;
+    assert.equal(f.pool.restartStatus(), 'busy');
+    running.workspace.state.modelChanging = false;
+    assert.equal(f.pool.restartStatus(), 'idle');
+    assert.equal(f.pool.operationSessions().sessions.find(session => session.id === f.first)?.restartBlocker, undefined);
+  } finally { await f.close(); }
+});
 
 test('drafts reconnect locally, stay out of history, and disappear on release', async () => {
   const f = fixture();
