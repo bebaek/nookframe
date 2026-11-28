@@ -47,7 +47,12 @@ for (const native of [false, true]) test(`blank ${native ? 'native' : 'managed'}
   await new Promise<void>(resolve => reservation.close(() => resolve()));
   const origin = `http://127.0.0.1:${address.port}`, token = 'blank-fixture-'.repeat(4);
   const modelOperations = new ModelOperations(dir, dir, {}, id => pool.operationWorkspace(id), native);
-  const app = createApp(pool, { modelOperations, origin, token, stateDir: join(dir, 'state'), webDir: resolve('dist/web') });
+  let quotaChecks = 0;
+  const app = createApp(pool, { modelOperations, origin, token, stateDir: join(dir, 'state'), webDir: resolve('dist/web'),
+    async openAIQuota() {
+      if (++quotaChecks > 1) return { status: 'unavailable' };
+      return { status: 'ok', checkedAt: 1_700_000_000_000, windows: [{ kind: 'Primary', durationSeconds: 18000, remainingPercent: 65, resetsAt: 1_700_003_600_000 }] };
+    } });
   const browser = await chromium.launch({ executablePath: process.env.BROWSER_EXECUTABLE_PATH || undefined, headless: true });
   try {
     await pool.initialize();
@@ -58,6 +63,19 @@ for (const native of [false, true]) test(`blank ${native ? 'native' : 'managed'}
     await page.getByLabel('Access token').fill(token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
     await page.getByText('Ready', { exact: true }).waitFor();
+    const usage = page.getByRole('button', { name: /^Usage/ });
+    await usage.click();
+    const quotaPanel = page.getByRole('region', { name: 'OpenAI Codex quota' });
+    assert.equal(quotaChecks, 0, 'opening Usage must not contact OpenAI');
+    const refreshQuota = quotaPanel.getByRole('button', { name: 'Refresh' });
+    await refreshQuota.click();
+    await quotaPanel.getByText(/Primary \(5h\): 65\.0% left · resets/).waitFor();
+    await quotaPanel.getByText(/^Checked /).waitFor();
+    await refreshQuota.click();
+    await quotaPanel.getByText('Quota unavailable. Try again later.').waitFor();
+    assert.equal(await quotaPanel.getByText(/65\.0% left/).count(), 0);
+    assert.equal(quotaChecks, 2);
+    await usage.click();
     const composer = page.getByLabel('Message', { exact: true });
     await page.getByRole('button', { name: 'Workspace controls', exact: true }).click();
     if (native) await page.locator('.conversation-context').getByText('fixture', { exact: true }).waitFor();

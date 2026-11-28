@@ -255,6 +255,13 @@ Send alongside it; Stop appears while working. Tool output starts collapsed,
 including running tools, and reading earlier messages prevents auto-scroll.
 The layout uses the browser's native Popover API (current Chrome/Safari/Firefox).
 
+In Chat, open **Usage → OpenAI Codex quota → Refresh** for an account snapshot:
+percent remaining and reset times for the reported primary and secondary windows.
+This is separate from conversation tokens and the context window. It uses the
+Nookframe Pi profile's **OpenAI Codex (legacy)** login (set it up with `pi` →
+`/login` in Terminal); the active model can stay unchanged. OpenAI API keys don't
+provide this quota. Checks are manual, and the unofficial usage endpoint may change.
+
 Use **⋯ → Notifications → On** to opt in. On HTTPS with persistent server state,
 Nookframe subscribes this browser to encrypted Web Push. Server-observed run
 completions (including failures and stops) notify even when the page is suspended

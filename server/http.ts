@@ -26,8 +26,9 @@ import type { OperationsReader } from './operations.js';
 import type { ModelOperations } from './model-operations.js';
 
 import { acceptsLocalRequest, validateLocalAccess } from './local-access.js';
+import type { OpenAIQuota } from '../shared/openai-quota.js';
 
-export function createApp(workspace: Workspace | Workspaces, config: { restartProbe?: () => { pid: number; status: 'idle' | 'busy' | 'unconfirmed' } | undefined; modelOperations?: ModelOperations; operations?: OperationsReader; presence?: PresenceStore; promptExamples?: string[]; localAccess?: boolean; token: string; origin: string; allowedOrigins?: string[]; webDir: string; terminal?: TerminalSession; stateDir?: string; mail?: MailOAuth; zoho?: ZohoMail; calendar?: CalendarOAuth; contacts?: CalendarOAuth }) {
+export function createApp(workspace: Workspace | Workspaces, config: { restartProbe?: () => { pid: number; status: 'idle' | 'busy' | 'unconfirmed' } | undefined; modelOperations?: ModelOperations; operations?: OperationsReader; openAIQuota?: () => Promise<OpenAIQuota>; presence?: PresenceStore; promptExamples?: string[]; localAccess?: boolean; token: string; origin: string; allowedOrigins?: string[]; webDir: string; terminal?: TerminalSession; stateDir?: string; mail?: MailOAuth; zoho?: ZohoMail; calendar?: CalendarOAuth; contacts?: CalendarOAuth }) {
   if (config.token.length < 32) throw new Error('Access token must be at least 32 characters');
   const pool = workspace instanceof Workspaces ? workspace : undefined;
   pool?.takeovers.configureOrigin(config.origin);
@@ -158,6 +159,17 @@ export function createApp(workspace: Workspace | Workspaces, config: { restartPr
         res.end(JSON.stringify({ ok: true }));
       } catch { res.writeHead(503).end(JSON.stringify({ error: 'Authentication service unavailable' })); }
       return;
+    }
+    if (req.url === '/api/openai/quota') {
+      res.setHeader('Content-Type', 'application/json');
+      if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return; }
+      if (!acceptsOrigin(req.headers.origin)) { res.writeHead(403).end(); return; }
+      const session = sessions.identify(req.headers.cookie, cookieName);
+      if (!session) { res.writeHead(401).end(); return; }
+      let quota: OpenAIQuota = { status: 'unavailable' };
+      try { quota = await config.openAIQuota?.() ?? quota; } catch { /* Fixed outcome only. */ }
+      if (!sessions.valid(session)) { res.writeHead(401).end(); return; }
+      res.end(JSON.stringify(quota)); return;
     }
     if (req.url?.split('?', 1)[0] === '/api/threads/search') {
       res.setHeader('Content-Type', 'application/json');

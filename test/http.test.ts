@@ -88,6 +88,38 @@ test('thread search requires browser auth, rejects foreign origins and bounds re
   } finally { await app.close(); await workspace.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('OpenAI quota requires a same-origin browser session and is never cached', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nookframe-quota-http-'));
+  const workspace = new Workspace({ onEvent() { return () => {}; }, async stop() {} } as unknown as Agent, dir);
+  const origin = 'http://localhost:3000', token = 'q'.repeat(64);
+  let checks = 0;
+  const quota = { status: 'ok', checkedAt: 1_700_000_000_000, windows: [{ kind: 'Primary', remainingPercent: 65 }] } as const;
+  const app = createApp(workspace, { token, origin, webDir: resolve('dist/web'),
+    async openAIQuota() { checks++; return { ...quota, windows: [...quota.windows] }; } });
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const address = app.server.address(); assert.ok(address && typeof address !== 'string');
+  const base = `http://127.0.0.1:${address.port}`, url = `${base}/api/openai/quota`;
+  try {
+    assert.equal((await fetch(url, { method: 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}` } })).status, 401);
+    const login = await fetch(`${base}/auth/login`, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+    const Cookie = login.headers.get('set-cookie')!.split(';')[0];
+    assert.equal((await fetch(url, { headers: { Cookie, Origin: origin } })).status, 405);
+    for (const headers of [new Headers({ Cookie }), new Headers({ Cookie, Origin: 'https://evil.example' })]) {
+      assert.equal((await fetch(url, { method: 'POST', headers })).status, 403);
+    }
+    assert.equal(checks, 0);
+    const headers = { Cookie, Origin: origin };
+    const response = await fetch(url, { method: 'POST', headers });
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), quota);
+    assert.equal(checks, 1);
+    await fetch(`${base}/auth/logout`, { method: 'POST', headers });
+    assert.equal((await fetch(url, { method: 'POST', headers })).status, 401);
+    assert.equal(checks, 1);
+  } finally { await app.close(); await workspace.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
 function inbox(ws: WebSocket) {
   const queue: ServerMessage[] = [];
   let pending: ((value: ServerMessage) => void) | undefined;

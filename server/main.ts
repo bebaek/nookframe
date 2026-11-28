@@ -26,6 +26,7 @@ import { parsePromptExamples } from './prompt-examples.js';
 import { clientContextCommand } from './client-context-extension.js';
 import { PresenceStore } from './agent-presence.js';
 import { explainModel } from './operations.js';
+import { createOpenAIQuotaReader } from './openai-quota.js';
 
 const extensionArgs = piExtensionArgs(process.env.NOOKFRAME_PI_EXTENSIONS);
 const promptExamples = parsePromptExamples(process.env.NOOKFRAME_PROMPT_EXAMPLES);
@@ -99,6 +100,7 @@ const modelOperations = new ModelOperations(stateDir, agentDir, process.env, id 
 const app = createApp(workspace, {
   modelOperations, restartProbe: () => draining() ? { pid: process.pid, status: workspace.restartStatus() } : undefined,
   token, localAccess, origin: publicOrigin, allowedOrigins, promptExamples, presence,
+  openAIQuota: createOpenAIQuotaReader(agentDir),
   operations: {
     status: () => ({ schemaVersion: 1, slot: process.env.NOOKFRAME_SLOT ?? null, uptimeSeconds: Math.floor(process.uptime()),
       capabilities: { inspection: true, mutations: true, modelPlans: true, presence: !!presence, jobRunner: !!jobRunner } }),
