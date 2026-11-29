@@ -6,7 +6,7 @@ import { diagnosticErrorCodes } from './diagnostics.js';
 export type MailEvent = 'mail.scheduler.started' | 'mail.scheduler.stopping' | 'mail.scheduler.stopped' | 'mail.scheduler.error'
   | 'mail.scheduler.health' | 'mail.job.dispatched' | 'mail.job.started' | 'mail.job.phase_changed'
   | 'mail.job.succeeded' | 'mail.job.failed' | 'mail.job.skipped' | 'mail.worker.exited' | 'mail.worker.failed'
-  | 'mail.polling.changed' | 'mail.job.blocked' | 'mail.job.unblocked';
+  | 'mail.polling.changed' | 'mail.job.blocked' | 'mail.job.unblocked' | 'mail.urgency.failed';
 export interface MailLogFields {
   accountId?: string; attemptId?: string; work?: 'sync' | 'index'; scheduled?: boolean;
   phase?: string; durationMs?: number; nextRetryAt?: string | null; indexNextRetryAt?: string | null; failures?: number;

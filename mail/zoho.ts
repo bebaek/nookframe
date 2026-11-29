@@ -36,6 +36,18 @@ function rawId(value: string): unknown {
 interface Client { clientId: string; clientSecret: string; redirectUri: string }
 interface Account { alias: string; email: string; accountId: string; clientId: string; refreshToken: string; accessToken: string; expiresAt: number }
 interface Pending { alias: string; email: string; clientId: string; expiresAt: number }
+interface SearchMessage {
+  messageId: string;
+  folderId: string;
+  fromAddress?: string;
+  toAddress?: string;
+  ccAddress?: string;
+  subject?: string;
+  summary?: string;
+  status?: string;
+  receivedTime?: string;
+  receivedtime?: string;
+}
 export type ZohoAction =
   | { action: 'send' | 'reply'; to: string[]; cc: string[]; subject: string; body: string; messageId?: string }
   | { action: 'read' | 'unread' | 'archive' | 'unarchive' | 'move' | 'trash'; messageId: string; folderId?: string; destination?: string };
@@ -199,7 +211,7 @@ export class ZohoMail {
     if (!Array.isArray(data) || data.length > limit) fail('INVALID_ZOHO_DATA');
     return { untrusted: true, source: 'live_zoho', account: this.store.accountLabel(name), localAccountId: this.store.accountId(name), start, limit, possiblyMore: data.length === limit,
       nextStart: data.length === limit ? start + limit : null,
-      messages: data.map(m => ({ messageId: id(String(m.messageId)), folderId: id(String(m.folderId)),
+      messages: data.map((m): SearchMessage => ({ messageId: id(String(m.messageId)), folderId: id(String(m.folderId)),
         ...Object.fromEntries(['fromAddress', 'toAddress', 'ccAddress', 'subject', 'summary', 'status', 'receivedTime', 'receivedtime'].filter(k => m[k] !== undefined).map(k => [k, String(m[k]).slice(0, 4000)])) })) };
   }
   async read(name: string, folderId: string, messageId: string) {

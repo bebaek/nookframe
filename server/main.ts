@@ -16,7 +16,9 @@ import { ModelOperations, newThreadModel, selectThreadModel } from './model-oper
 import { TerminalSession, terminalSocketPath } from './terminal.js';
 import { ThreadStore } from './threads.js';
 import { mailRuntime } from '../mail/runtime.js';
-import { ZohoMail } from '../mail/zoho.js';
+import { ZohoMail, zohoRuntime } from '../mail/zoho.js';
+import { createPiUrgencyClassifier } from '../mail/urgency-pi.js';
+import { mailLog } from '../mail/logging.js';
 import { MailScheduler } from '../mail/scheduler.js';
 import { contactsRuntime } from '../contacts/runtime.js';
 import { calendarRuntime } from '../calendar/runtime.js';
@@ -27,6 +29,8 @@ import { clientContextCommand } from './client-context-extension.js';
 import { PresenceStore } from './agent-presence.js';
 import { explainModel } from './operations.js';
 import { createOpenAIQuotaReader } from './openai-quota.js';
+import { MailUrgency } from '../mail/urgency.js';
+import { privateCommand } from '../mail/commands.js';
 
 const extensionArgs = piExtensionArgs(process.env.NOOKFRAME_PI_EXTENSIONS);
 const promptExamples = parsePromptExamples(process.env.NOOKFRAME_PROMPT_EXAMPLES);
@@ -95,7 +99,16 @@ const workspace = new Workspaces(threads, threads.id(initialThread), (file, thre
 }, draftModel, !!existingPi);
 await workspace.initialize();
 const jobRunner = process.env.NOOKFRAME_JOBS_SLOT && process.env.NOOKFRAME_JOBS_SLOT === process.env.NOOKFRAME_SLOT ? new JobRunner(jobStore, workspace, threadId => app.notifyJob(threadId)) : undefined;
-const mailScheduler = new MailScheduler(mailStore, join(root, 'dist/mail/cli.js'), publicOrigin);
+const mailScheduler = new MailScheduler(mailStore, join(root, 'dist/mail/cli.js'), publicOrigin, undefined, undefined, undefined, undefined, agentDir);
+const mailUrgency = new MailUrgency(mailStore, privateCommand, Date.now, createPiUrgencyClassifier(agentDir), zohoRuntime());
+let zohoReviewRunning = false;
+const logZohoReviewFailure = () => mailLog('mail.urgency.failed', {}, 'warn');
+const zohoReviewTimer = setInterval(() => {
+  if (zohoReviewRunning) return;
+  zohoReviewRunning = true;
+  void mailUrgency.pollZoho(logZohoReviewFailure).catch(logZohoReviewFailure).finally(() => { zohoReviewRunning = false; });
+}, 10 * 60_000);
+zohoReviewTimer.unref();
 const modelOperations = new ModelOperations(stateDir, agentDir, process.env, id => workspace.operationWorkspace(id), !!existingPi);
 const app = createApp(workspace, {
   modelOperations, restartProbe: () => draining() ? { pid: process.pid, status: workspace.restartStatus() } : undefined,
@@ -107,7 +120,7 @@ const app = createApp(workspace, {
     config: () => ({ model: { ...explainModel(existingPi ? { source: 'pi' } : resolveModelSelection(stateDir, agentDir, process.env)), scope: 'legacy-thread-fallback' }, newThreads: modelOperations.defaults() }),
     sessions: () => workspace.operationSessions(),
   },
-  mail: mailOAuth, zoho: new ZohoMail(join(mailStore.root, 'zoho'), publicOrigin), calendar: calendar.oauth, contacts: contactsRuntime(),
+  mail: mailOAuth, mailUrgency, zoho: new ZohoMail(join(mailStore.root, 'zoho'), publicOrigin), calendar: calendar.oauth, contacts: contactsRuntime(),
   webDir: resolve(root, 'dist/web'), stateDir,
   terminal: new TerminalSession(workspaceDir, {
     ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
@@ -124,6 +137,7 @@ let closing = false;
 async function shutdown() {
   if (closing) return;
   closing = true;
+  clearInterval(zohoReviewTimer);
   const deadline = setTimeout(() => process.exit(1), 15000);
   try { modelOperations.close(); await app.close(); await mailScheduler.close(); await jobRunner?.close(); await workspace.close(); }
   finally { clearTimeout(deadline); process.exit(0); }

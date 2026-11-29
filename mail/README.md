@@ -685,6 +685,30 @@ flow. Subprocess/provider diagnostics are intentionally suppressed, not dumped i
 chat or container logs. A killed sync may retain a `syncing` status and a short-lived
 stale lock until the next run; inspect timestamps, never blindly remove active locks.
 
+## Mail urgency review
+
+Open **Workspace controls → Mail urgency review** and check **Review all mail
+accounts**. This workspace-wide setting is off by default, including on upgrades
+from the local subject-only review. It covers connected accounts, including ones
+added later. Existing Inbox mail establishes a baseline and isn't backfilled.
+
+- **Gmail:** checks after successful sync and indexing, including manual syncs
+  and retries of deferred indexes. This does not enable paused Gmail downloads.
+- **Zoho:** checks unread Inbox messages through its live API every ten minutes.
+  It uses the provider's message summaries rather than downloading mail.
+
+Each check sends up to 12 selected messages' subjects, dates, and short plain-text
+excerpts to the default provider and model in Nookframe’s Pi profile. Changes to
+that default take effect automatically. Review has no agent tools or conversation
+history and does not send HTML or attachments, open links, change mail, or send
+notifications. Gmail flags are grouped by thread after classification; Zoho
+flags are per message.
+
+The review shows when each account last succeeded, how many messages were checked,
+and whether checks failed or were limited. **Not urgent** hides a flag without
+marking the message read. Disabling stops future checks and hides old results;
+re-enabling starts with a fresh baseline.
+
 ## Independent local-index retries
 
 Enabled jobs now retry failed indexes even while downloads are blocked by Gmail

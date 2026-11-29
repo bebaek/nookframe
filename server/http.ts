@@ -12,6 +12,7 @@ import { BrowserSessions, SESSION_SECONDS } from './browser-sessions.js';
 import type { MailOAuth } from '../mail/oauth.js';
 import type { ZohoMail } from '../mail/zoho.js';
 import { MailError } from '../mail/store.js';
+import type { MailUrgency } from '../mail/urgency.js';
 import { CALLBACK_PATH, CONTACTS_STATE_PREFIX, type CalendarOAuth } from '../calendar/oauth.js';
 import { CalendarError } from '../calendar/store.js';
 
@@ -28,7 +29,7 @@ import type { ModelOperations } from './model-operations.js';
 import { acceptsLocalRequest, validateLocalAccess } from './local-access.js';
 import type { OpenAIQuota } from '../shared/openai-quota.js';
 
-export function createApp(workspace: Workspace | Workspaces, config: { restartProbe?: () => { pid: number; status: 'idle' | 'busy' | 'unconfirmed' } | undefined; modelOperations?: ModelOperations; operations?: OperationsReader; openAIQuota?: () => Promise<OpenAIQuota>; presence?: PresenceStore; promptExamples?: string[]; localAccess?: boolean; token: string; origin: string; allowedOrigins?: string[]; webDir: string; terminal?: TerminalSession; stateDir?: string; mail?: MailOAuth; zoho?: ZohoMail; calendar?: CalendarOAuth; contacts?: CalendarOAuth }) {
+export function createApp(workspace: Workspace | Workspaces, config: { restartProbe?: () => { pid: number; status: 'idle' | 'busy' | 'unconfirmed' } | undefined; modelOperations?: ModelOperations; operations?: OperationsReader; openAIQuota?: () => Promise<OpenAIQuota>; presence?: PresenceStore; promptExamples?: string[]; localAccess?: boolean; token: string; origin: string; allowedOrigins?: string[]; webDir: string; terminal?: TerminalSession; stateDir?: string; mail?: MailOAuth; mailUrgency?: MailUrgency; zoho?: ZohoMail; calendar?: CalendarOAuth; contacts?: CalendarOAuth }) {
   if (config.token.length < 32) throw new Error('Access token must be at least 32 characters');
   const pool = workspace instanceof Workspaces ? workspace : undefined;
   pool?.takeovers.configureOrigin(config.origin);
@@ -158,6 +159,32 @@ export function createApp(workspace: Workspace | Workspaces, config: { restartPr
         }
         res.end(JSON.stringify({ ok: true }));
       } catch { res.writeHead(503).end(JSON.stringify({ error: 'Authentication service unavailable' })); }
+      return;
+    }
+    if (req.url === '/api/mail/urgency' || req.url?.startsWith('/api/mail/urgency/')) {
+      res.setHeader('Content-Type', 'application/json');
+      const listing = req.url === '/api/mail/urgency';
+      const method = listing ? 'GET' : 'POST';
+      if (req.method !== method) { res.writeHead(405, { Allow: method }).end(); return; }
+      if ((!listing || req.headers.origin !== undefined) && !acceptsOrigin(req.headers.origin)) { res.writeHead(403).end(); return; }
+      if (!sessions.identify(req.headers.cookie, cookieName)) { res.writeHead(401).end(); return; }
+      if (!config.mailUrgency) { res.writeHead(404).end(); return; }
+      try {
+        if (listing) { res.end(JSON.stringify(config.mailUrgency.list())); return; }
+        if (req.url === '/api/mail/urgency/enable' || req.url === '/api/mail/urgency/disable') {
+          await config.mailUrgency.setEnabled(req.url.endsWith('/enable'));
+        } else {
+          const match = /^\/api\/mail\/urgency\/(gmail|zoho)\/([a-z][a-z0-9-]{0,31})\/([a-f0-9]{1,64})\/dismiss$/.exec(req.url);
+          if (!match) { res.writeHead(404).end(); return; }
+          await config.mailUrgency.dismiss(match[1] === 'gmail' ? 'gmail' : 'zoho', match[2], match[3]);
+        }
+        res.writeHead(204).end();
+      } catch (error) {
+        const code = error instanceof MailError ? error.code : undefined;
+        if (code === 'ACCOUNT_NOT_CONNECTED' || code === 'URGENCY_ITEM_NOT_FOUND') res.writeHead(404).end();
+        else if (code === 'MAIL_BUSY') res.writeHead(409).end();
+        else res.writeHead(503).end();
+      }
       return;
     }
     if (req.url === '/api/openai/quota') {

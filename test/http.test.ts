@@ -9,6 +9,8 @@ import { WebSocket } from 'ws';
 import { Workspace, type Agent } from '../server/workspace.js';
 import { createApp } from '../server/http.js';
 import type { ServerMessage } from '../shared/protocol.js';
+import { MailUrgency } from '../mail/urgency.js';
+import { MailStore } from '../mail/store.js';
 
 test('local access bootstraps cookie auth and rejects foreign HTTP and WebSocket hosts', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'nookframe-local-'));
@@ -117,6 +119,40 @@ test('OpenAI quota requires a same-origin browser session and is never cached', 
     await fetch(`${base}/auth/logout`, { method: 'POST', headers });
     assert.equal((await fetch(url, { method: 'POST', headers })).status, 401);
     assert.equal(checks, 1);
+  } finally { await app.close(); await workspace.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('mail urgency review is private and mutations require an allowed origin', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nookframe-urgency-http-'));
+  const workspace = new Workspace({ onEvent() { return () => {}; }, async stop() {} } as unknown as Agent, dir);
+  const store = new MailStore(join(dir, 'mail'));
+  store.saveAccount({ alias: 'fixture', provider: 'gmail', email: 'fixture@example.test', polling: true,
+    oauth: { clientId: 'fixture', refreshToken: 'test-token-must-not-be-returned', accessToken: 'fixture', expiresAt: 0 } });
+  const origin = 'http://localhost:3000', token = 'u'.repeat(64);
+  const app = createApp(workspace, { token, origin, webDir: resolve('dist/web'), mailUrgency: new MailUrgency(store, async () => '[]') });
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const address = app.server.address(); assert.ok(address && typeof address !== 'string');
+  const base = `http://127.0.0.1:${address.port}`, url = `${base}/api/mail/urgency`;
+  try {
+    assert.equal((await fetch(url)).status, 401);
+    assert.equal((await fetch(`${url}/enable`, { method: 'POST', headers: { Origin: origin } })).status, 401);
+    const login = await fetch(`${base}/auth/login`, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+    const Cookie = login.headers.get('set-cookie')!.split(';')[0];
+    const headers = { Cookie, Origin: origin };
+    const response = await fetch(url, { headers });
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const body = await response.text();
+    assert.doesNotMatch(body, /test-token-must-not-be-returned|fixture@example\.test/);
+    assert.deepEqual(JSON.parse(body), { enabled: false, accounts: [] });
+    assert.equal((await fetch(url, { headers: { Cookie, Origin: 'https://foreign.example' } })).status, 403);
+    assert.equal((await fetch(`${url}/enable`, { headers })).status, 405);
+    assert.equal((await fetch(`${url}/enable`, { method: 'POST', headers: { Cookie } })).status, 403);
+    assert.equal((await fetch(`${url}/enable`, { method: 'POST', headers })).status, 204);
+    const enabled = await (await fetch(url, { headers })).json();
+    assert.equal(enabled.enabled, true);
+    assert.deepEqual(enabled.accounts.map(({ alias }: { alias: string }) => alias), ['fixture']);
+    assert.equal((await fetch(`${url}/disable`, { method: 'POST', headers })).status, 204);
   } finally { await app.close(); await workspace.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
