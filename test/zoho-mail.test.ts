@@ -54,6 +54,26 @@ test('Zoho authorization binds a primary custom-domain mailbox, keeps secrets lo
   callback.searchParams.delete('accounts-server');
   await assert.rejects(f.zoho.callback(callback), /ZOHO_LOCAL_STATE_UNAVAILABLE/);
 });
+test('Zoho callback migration previews without writes and preserves the existing account and client', async t => {
+  const f = fixture(t); await f.connected();
+  const { authorizationUrl } = await f.zoho.connect('work', email);
+  const pendingState = new URL(authorizationUrl).searchParams.get('state');
+  const clientPath = join(f.root, 'client.json'), accountPath = join(f.root, 'accounts/work.json');
+  const originalClient = JSON.parse(readFileSync(clientPath, 'utf8'));
+  const originalAccount = readFileSync(accountPath, 'utf8');
+  const moved = new ZohoMail(f.root, 'https://moved.example.test', f.request);
+  assert.equal(moved.status().configured, false);
+  assert.deepEqual(await moved.migrateCallback(), { needsUpdate: true, updated: false, callbackUrl: moved.redirectUri });
+  assert.deepEqual(JSON.parse(readFileSync(clientPath, 'utf8')), originalClient);
+  assert.equal((await moved.migrateCallback(true)).updated, true);
+  assert.equal((await moved.migrateCallback(true)).updated, false);
+  assert.deepEqual(JSON.parse(readFileSync(clientPath, 'utf8')), { ...originalClient, redirectUri: moved.redirectUri });
+  assert.equal(statSync(clientPath).mode & 0o777, 0o600);
+  assert.equal(readFileSync(accountPath, 'utf8'), originalAccount);
+  assert.equal(moved.status().configured, true);
+  await assert.rejects(moved.callback(new URL(`${moved.redirectUri}?state=${pendingState}&code=c`)), /ZOHO_LOCAL_STATE_UNAVAILABLE/);
+  assert.equal(f.calls.length, 0);
+});
 test('expired, denied and duplicate callback state never reaches token endpoint', async t => {
   const f = fixture(t); await f.zoho.configure('1000.test', 'secret');
   const link = await f.zoho.connect('work', email), state = new URL(link.authorizationUrl).searchParams.get('state');

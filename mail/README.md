@@ -171,6 +171,12 @@ connecting successfully does not establish that all message operations are allow
 Tokens and plans are stored privately below `$MAIL_DIR/zoho`; back up this tree,
 including attempt records. It is separate from all Gmail/Google account state.
 
+If the public origin changes, register the new callback URL in the existing
+Zoho application. Use `mailctl zoho oauth migrate-callback` to preview, then add
+`--confirm` to update the local callback. This preserves credentials, accounts,
+plans and attempt history, and invalidates pending consent links. Verify access
+with `mailctl zoho folders ALIAS`. This does not rotate the OAuth client.
+
 ### Live reads
 
 ```sh

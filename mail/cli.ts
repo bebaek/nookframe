@@ -85,10 +85,15 @@ async function main(args: string[]) {
   if (args[0] === 'zoho') {
     if (args.slice(1).join(' ') === 'oauth configure') return configurePrivately('zoho');
     const zoho = zohoRuntime();
+    if (args.slice(1, 3).join(' ') === 'oauth migrate-callback') {
+      if (args.length === 3) return zoho.migrateCallback();
+      if (args.length === 4 && args[3] === '--confirm') return zoho.migrateCallback(true);
+      throw new MailError('INVALID_COMMAND');
+    }
     const { values, positionals: p } = parseArgs({ args: args.slice(1), allowPositionals: true, strict: true,
       options: { file: { type: 'string' }, version: { type: 'string' }, confirm: { type: 'boolean' }, start: { type: 'string' }, limit: { type: 'string' } } });
     const only = (...allowed: string[]) => Object.keys(values).every(k => allowed.includes(k));
-    if (!p.length || p[0] === 'help') return { commands: ['zoho status [ALIAS]', 'zoho oauth configure (private Terminal)', 'zoho connect ALIAS PRIMARY_EMAIL', 'zoho folders ALIAS', 'zoho search ALIAS QUERY [--start 1] [--limit 20]', 'zoho read ALIAS FOLDER_ID MESSAGE_ID', 'zoho plan ALIAS --file JSON_FILE_OR_DASH', 'zoho show PLAN_ID', 'zoho execute PLAN_ID --version HASH --confirm', 'zoho status-plan PLAN_ID'], note: 'Live Zoho .com API. Plans are immutable and single-attempt. Review exact contents before approval. No background sync or permanent delete.' };
+    if (!p.length || p[0] === 'help') return { commands: ['zoho status [ALIAS]', 'zoho oauth configure (private Terminal)', 'zoho oauth migrate-callback [--confirm]', 'zoho connect ALIAS PRIMARY_EMAIL', 'zoho folders ALIAS', 'zoho search ALIAS QUERY [--start 1] [--limit 20]', 'zoho read ALIAS FOLDER_ID MESSAGE_ID', 'zoho plan ALIAS --file JSON_FILE_OR_DASH', 'zoho show PLAN_ID', 'zoho execute PLAN_ID --version HASH --confirm', 'zoho status-plan PLAN_ID'], note: 'Live Zoho .com API. Plans are immutable and single-attempt. Review exact contents before approval. No background sync or permanent delete.' };
     if (p[0] === 'status' && p.length <= 2 && only()) return zoho.status(p[1] ? inputAccount(zoho.store, p[1]) : undefined);
     if (p[0] === 'connect' && p.length === 3 && only()) return zoho.connect(p[1], p[2]);
     if (p[0] === 'folders' && p.length === 2 && only()) return zoho.folders(inputAccount(zoho.store, p[1]));
