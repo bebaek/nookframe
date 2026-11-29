@@ -124,7 +124,11 @@ test('cross-slot takeover: focused owner approval, denial, timer, explicit force
     });
     await a.getByRole('link', { name: /Open on slot/ }).waitFor();
     assert.equal(stops, 1);
-    assert.equal(await a.getByLabel('Message', { exact: true }).isDisabled(), true);
+    // The old slot still accepts local draft edits, but cannot send them.
+    const oldComposer = a.getByRole('textbox', { name: 'Message', exact: true });
+    await oldComposer.fill('Unsent draft on the old slot');
+    assert.equal(await oldComposer.inputValue(), 'Unsent draft on the old slot');
+    assert.equal(await a.getByRole('button', { name: 'Send', exact: true }).isDisabled(), true);
     assert.equal(await a.getByRole('link', { name: /Open on slot/ }).getAttribute('href'), `${origins[1]}/#thread=${encodeURIComponent(first)}`);
     assert.equal(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
