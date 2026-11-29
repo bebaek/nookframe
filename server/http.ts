@@ -170,16 +170,19 @@ export function createApp(workspace: Workspace | Workspaces, config: { restartPr
       if (!sessions.identify(req.headers.cookie, cookieName)) { res.writeHead(401).end(); return; }
       if (!config.mailUrgency) { res.writeHead(404).end(); return; }
       try {
-        if (listing) { res.end(JSON.stringify({ accounts: config.mailUrgency.list() })); return; }
-        const match = /^\/api\/mail\/urgency\/([a-z][a-z0-9-]{0,31})\/(?:(enable|disable)|([a-f0-9]{16,64})\/dismiss)$/.exec(req.url);
-        if (!match) { res.writeHead(404).end(); return; }
-        if (match[2]) await config.mailUrgency.setEnabled(match[1], match[2] === 'enable');
-        else await config.mailUrgency.dismiss(match[1], match[3]);
+        if (listing) { res.end(JSON.stringify(config.mailUrgency.list())); return; }
+        if (req.url === '/api/mail/urgency/enable' || req.url === '/api/mail/urgency/disable') {
+          await config.mailUrgency.setEnabled(req.url.endsWith('/enable'));
+        } else {
+          const match = /^\/api\/mail\/urgency\/(gmail|zoho)\/([a-z][a-z0-9-]{0,31})\/([a-f0-9]{1,64})\/dismiss$/.exec(req.url);
+          if (!match) { res.writeHead(404).end(); return; }
+          await config.mailUrgency.dismiss(match[1] === 'gmail' ? 'gmail' : 'zoho', match[2], match[3]);
+        }
         res.writeHead(204).end();
       } catch (error) {
         const code = error instanceof MailError ? error.code : undefined;
         if (code === 'ACCOUNT_NOT_CONNECTED' || code === 'URGENCY_ITEM_NOT_FOUND') res.writeHead(404).end();
-        else if (code === 'MAIL_BUSY' || code === 'INDEX_ACCOUNT_FIRST') res.writeHead(409).end();
+        else if (code === 'MAIL_BUSY') res.writeHead(409).end();
         else res.writeHead(503).end();
       }
       return;

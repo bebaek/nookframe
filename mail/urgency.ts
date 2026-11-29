@@ -1,50 +1,67 @@
-import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, unlinkSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync, unlinkSync } from 'node:fs';
 import { MailError, type MailStore } from './store.js';
 import type { privateCommand } from './commands.js';
-import type { UrgencyAccount, UrgencyItem, UrgencyReason } from '../shared/mail-urgency.js';
+import { extractUrgencyCandidate, piBatchLimit, type UrgencyCandidate, type UrgencyClassifier } from './urgency-pi.js';
+import type { ZohoMail } from './zoho.js';
+import type { UrgencyAccount, UrgencyItem, UrgencyReview } from '../shared/mail-urgency.js';
 
 const day = 86_400_000;
 const inboxLimit = 500, batchLimit = 50, retention = 7 * day;
 const threadId = /^[a-f0-9]{16,64}$/;
-// A deliberately narrow subset of Message-ID syntax; safe inside an exact id: query.
+const zohoId = /^[1-9][0-9]{0,29}$/;
+// A narrow subset of Message-ID syntax; safe inside an exact id: query.
 const queryableId = /^[a-zA-Z0-9.!#$%&'*+\-/=?^_`{|}~@]{1,300}$/;
 const digest = (id: string) => createHash('sha256').update(id).digest('hex');
+const candidateQuery = (ids: string[]) => `folder:INBOX AND tag:unread AND NOT tag:gmail-trash AND (${ids.map(id => `id:"${id}"`).join(' OR ')})`;
+const short = (text: unknown, max: number) => typeof text === 'string' ? text.slice(0, max).replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim() : '';
+const absent = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT';
 
 type Entry = UrgencyItem & { flaggedAt: number; dismissed?: true };
 interface State {
-  version: 1;
-  seen: string[];
+  generation: string;
+  seen: string[] | null;
   overflow: boolean;
   checkedAt: number | null;
   limited: boolean;
   entries: Entry[];
-}
-
-export function urgencyReason(subject: string): UrgencyReason | undefined {
-  // Text only. No model, tools, HTML, attachment reads, or network requests.
-  if (/\b(?:sale|discount|offer|deal|coupon|exclusive|promo|unsubscribe|newsletter|last chance|verify your account|password|gift card)\b/i.test(subject)) return;
-  if (/\b(?:today|tonight|tomorrow|this (?:morning|afternoon|evening))\b/i.test(subject) &&
-      /\b(?:appointment|meeting|flight|train|interview|reservation)\b/i.test(subject) &&
-      /\b(?:cancel(?:l?ed|lation)|rescheduled|delayed|moved)\b/i.test(subject)) return 'schedule-change';
-  if (/\b(?:due (?:today|tonight)|deadline (?:is )?(?:today|tonight)|by (?:end of day|midnight tonight))\b/i.test(subject) &&
-      /\b(?:application|enrollment|registration|appeal|filing|documents|paperwork)\b/i.test(subject)) return 'time-sensitive-deadline';
+  reviewed: number | null;
+  error?: boolean;
 }
 
 export class MailUrgency {
-  constructor(private store: MailStore, private run: typeof privateCommand, private now = Date.now) {}
-  private path(id: string) { return this.store.path('state', this.store.accountId(id), 'urgency-review.json'); }
-  private read(id: string): State | undefined {
+  constructor(private store: MailStore, private run: typeof privateCommand, private now = Date.now,
+    private classify?: UrgencyClassifier, private zoho?: ZohoMail) {}
+  private generation(): string | undefined {
     try {
-      const state = JSON.parse(readFileSync(this.path(id), 'utf8')) as State;
-      if (state.version !== 1 || !Array.isArray(state.seen) || !Array.isArray(state.entries)) throw new Error();
-      return state;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      const value: unknown = JSON.parse(readFileSync(this.store.path('urgency-review.json'), 'utf8'));
+      if (typeof value === 'string' && /^[a-f0-9-]{36}$/.test(value)) return value;
       throw new MailError('URGENCY_REVIEW_UNAVAILABLE');
-    }
+    } catch (error) { if (!absent(error)) throw error; }
   }
-  private search(id: string, output: 'messages' | 'summary', limit: number, query: string) {
+  async setEnabled(enabled: boolean) {
+    await this.store.withUrgencyConfigLock(async () => {
+      const path = this.store.path('urgency-review.json');
+      if (!enabled) {
+        try { unlinkSync(path); } catch (error) { if (!absent(error)) throw error; }
+      } else if (!this.generation()) this.store.write(path, randomUUID());
+    });
+  }
+  private path(store: MailStore, id: string) { return store.path('state', store.accountId(id), 'urgency-review-v2.json'); }
+  private read(store: MailStore, id: string, generation: string): State {
+    try {
+      const state = JSON.parse(readFileSync(this.path(store, id), 'utf8')) as State;
+      if (state.generation === generation) {
+        if ((state.seen !== null && !Array.isArray(state.seen)) || !Array.isArray(state.entries)) throw new MailError('URGENCY_REVIEW_UNAVAILABLE');
+        return state;
+      }
+    } catch (error) { if (!absent(error)) throw error; }
+    return { generation, seen: null, overflow: false, checkedAt: null, reviewed: null, limited: false, entries: [] };
+  }
+  private save(store: MailStore, id: string, state: State) {
+    if (this.generation() === state.generation) store.write(this.path(store, id), state);
+  }
+  private search(id: string, output: 'messages' | 'threads', limit: number, query: string) {
     return this.run('/usr/bin/notmuch', [`--config=${this.store.path('state', id, 'notmuch-config')}`, 'search',
       '--format=json', `--output=${output}`, '--sort=newest-first', '--exclude=false', `--limit=${limit}`, '--', query], undefined, 5000);
   }
@@ -54,71 +71,154 @@ export class MailUrgency {
     if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string')) throw new MailError('URGENCY_REVIEW_UNAVAILABLE');
     return { ids: ids.slice(0, inboxLimit).filter(id => queryableId.test(id)) as string[], overflow: ids.length > inboxLimit };
   }
-  list(): UrgencyAccount[] {
-    const cutoff = this.now() - retention;
-    return this.store.accounts().map(account => {
-      const id = account.alias, state = this.read(id);
-      return { id, alias: this.store.accountLabel(id), polling: account.polling, enabled: !!state,
-        ready: !!this.store.indexStatus(id)?.lastSuccess, checkedAt: state?.checkedAt ?? null, limited: !!state?.limited,
-        items: (state?.entries ?? []).filter(entry => !entry.dismissed && entry.flaggedAt > cutoff)
-          .map(({ thread, subject, timestamp, reason }) => ({ thread, subject, timestamp, reason })) };
-    });
+  private async gmailCandidates(id: string, fresh: string[]) {
+    if (!fresh.length) return { candidates: [], skipped: false };
+    const matches: unknown = JSON.parse(await this.search(id, 'messages', piBatchLimit + 1, candidateQuery(fresh)));
+    const available = new Set(fresh);
+    if (!Array.isArray(matches) || matches.some(message => typeof message !== 'string' || !available.has(message))) throw new MailError('URGENCY_REVIEW_UNAVAILABLE');
+    const candidates: (UrgencyCandidate & { id: string })[] = [];
+    let skipped = matches.length > piBatchLimit;
+    for (const message of matches.slice(0, piBatchLimit)) {
+      try {
+        const raw = await this.run('/usr/bin/notmuch', [`--config=${this.store.path('state', id, 'notmuch-config')}`, 'show',
+          '--format=json', '--body=true', '--entire-thread=false', '--decrypt=false', '--', `id:"${message}"`], undefined, 2000);
+        const item = extractUrgencyCandidate(JSON.parse(raw), message);
+        if (item) candidates.push({ id: message, ...item });
+        else skipped = true;
+      } catch { skipped = true; }
+    }
+    return { candidates, skipped };
   }
-  async setEnabled(id: string, enabled: boolean) {
-    id = this.store.account(id).alias;
-    await this.store.withAccountUrgencyLock(id, async () => {
-      if (!enabled) {
-        try { unlinkSync(this.path(id)); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-        return;
-      }
-      if (this.read(id)) return;
-      if (!this.store.indexStatus(id)?.lastSuccess) throw new MailError('INDEX_ACCOUNT_FIRST');
-      const { ids, overflow } = await this.snapshot(id, this.now());
-      mkdirSync(this.store.path('state', id), { recursive: true, mode: 0o700 });
-      this.store.write(this.path(id), { version: 1, seen: ids.map(digest), overflow, limited: overflow, checkedAt: null, entries: [] } satisfies State);
-    });
+  private accounts() {
+    const gmail = this.store.accounts().map(account => ({ provider: 'gmail' as const, id: account.alias,
+      alias: this.store.accountLabel(account.alias), polling: account.polling, store: this.store }));
+    return [...gmail, ...this.zohoAccounts()];
   }
-  async dismiss(id: string, thread: string) {
-    if (!threadId.test(thread)) throw new MailError('INVALID_MAIL_REFERENCE');
-    id = this.store.account(id).alias;
-    await this.store.withAccountUrgencyLock(id, async () => {
-      const state = this.read(id);
-      const entry = state?.entries.find(item => item.thread === thread);
-      if (!state || !entry || entry.flaggedAt <= this.now() - retention) throw new MailError('URGENCY_ITEM_NOT_FOUND');
+  private zohoAccounts() {
+    if (!this.zoho) return [];
+    const store = this.zoho.store;
+    return this.zoho.status().accounts.map(account => ({ provider: 'zoho' as const, id: account.localAccountId ?? account.alias,
+      alias: account.alias, polling: true, store }));
+  }
+  list(): UrgencyReview {
+    const generation = this.generation(), cutoff = this.now() - retention;
+    if (!generation) return { enabled: false, accounts: [] };
+    const accounts = this.accounts().map(({ store, ...account }): UrgencyAccount => {
+      const state = this.read(store, account.id, generation);
+      return { ...account, checkedAt: state.checkedAt, reviewed: state.reviewed, error: !!state.error, limited: state.limited,
+        items: state.entries.filter(entry => !entry.dismissed && entry.flaggedAt > cutoff).map(({ id, subject, folderId }) => ({ id, subject, folderId })) };
+    });
+    return { enabled: true, accounts };
+  }
+  async dismiss(provider: 'gmail' | 'zoho', id: string, item: string) {
+    const generation = this.generation();
+    if (!generation || !(provider === 'gmail' ? threadId : zohoId).test(item)) throw new MailError('URGENCY_ITEM_NOT_FOUND');
+    const account = this.accounts().find(account => account.provider === provider && account.id === id);
+    if (!account) throw new MailError('URGENCY_ITEM_NOT_FOUND');
+    await account.store.withAccountUrgencyLock(id, async () => {
+      const state = this.read(account.store, id, generation);
+      const entry = state.entries.find(entry => entry.id === item && entry.flaggedAt > this.now() - retention);
+      if (!entry) throw new MailError('URGENCY_ITEM_NOT_FOUND');
       entry.dismissed = true;
-      this.store.write(this.path(id), state);
+      this.save(account.store, id, state);
     });
   }
-  // Called under the sync lock only after successful scheduled download + index
-  // (or its deferred index retry). The separate lock serializes local feedback.
-  async check(id: string) {
-    if (!this.read(id)) return;
+  // Before a download, baseline the currently available index so this sync's
+  // new messages count. If there is no index yet, the first completed one is the baseline.
+  async prepareGmail(id: string) {
+    const generation = this.generation();
+    if (!generation || !this.store.indexStatus(id)?.lastSuccess) return;
     await this.store.withAccountUrgencyLock(id, async () => {
-      const state = this.read(id);
-      if (!state) return;
-      const now = this.now(), { ids, overflow } = await this.snapshot(id, now);
-      const seen = new Set(state.seen);
-      const fresh = ids.filter(id => !seen.has(digest(id)));
-      const entries = state.entries.filter(item => item.flaggedAt > now - retention);
-      const existing = new Set(entries.map(item => item.thread));
-      if (!overflow && !state.overflow && fresh.length) {
-        const query = `folder:INBOX AND tag:unread AND NOT tag:gmail-trash AND (${fresh.slice(0, batchLimit).map(id => `id:"${id}"`).join(' OR ')})`;
-        const summaries: unknown = JSON.parse(await this.search(id, 'summary', batchLimit, query));
-        if (!Array.isArray(summaries)) throw new MailError('URGENCY_REVIEW_UNAVAILABLE');
-        const added: Entry[] = [];
-        for (const item of summaries.slice(0, batchLimit)) {
-          if (typeof item?.thread !== 'string' || !threadId.test(item.thread) || existing.has(item.thread) ||
-              typeof item.subject !== 'string' || !Number.isSafeInteger(item.timestamp)) continue;
-          const subject = item.subject.slice(0, 300).replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim();
-          const reason = urgencyReason(subject);
-          if (!reason) continue;
-          existing.add(item.thread);
-          added.push({ thread: item.thread, subject, timestamp: item.timestamp, reason, flaggedAt: now });
-        }
-        entries.unshift(...added);
-      }
-      this.store.write(this.path(id), { version: 1, seen: ids.map(digest), overflow, checkedAt: now,
-        limited: overflow || state.overflow || fresh.length > batchLimit, entries: entries.slice(0, 50) } satisfies State);
+      const state = this.read(this.store, id, generation);
+      if (state.seen !== null) return;
+      const { ids, overflow } = await this.snapshot(id, this.now());
+      this.save(this.store, id, { ...state, seen: ids.map(digest), overflow, limited: overflow });
     });
+  }
+  private async runModel(generation: string, candidates: UrgencyCandidate[]) {
+    if (!candidates.length || this.generation() !== generation) return new Set<number>();
+    if (!this.classify) throw new MailError('URGENCY_PI_DEFAULT_REQUIRED');
+    return this.classify(candidates.map(({ subject, excerpt, date }) => ({ subject, excerpt, date })));
+  }
+  private finish(store: MailStore, id: string, state: State, ids: string[], now: number, overflow: boolean,
+    limited: boolean, count: number, added: UrgencyItem[]) {
+    const entries = state.entries.filter(entry => entry.flaggedAt > now - retention);
+    const existing = new Set(entries.map(item => item.id));
+    const unique = added.filter(item => {
+      if (existing.has(item.id)) return false;
+      existing.add(item.id); return true;
+    });
+    entries.unshift(...unique.map(item => ({ ...item, flaggedAt: now })));
+    this.save(store, id, { generation: state.generation, seen: ids.map(digest), overflow, limited,
+      checkedAt: now, reviewed: count, entries: entries.slice(0, batchLimit) });
+  }
+  // Called while holding the sync lock, only after successful Gmail sync and indexing.
+  async check(id: string) {
+    const generation = this.generation();
+    if (!generation) return;
+    await this.store.withAccountUrgencyLock(id, async () => {
+      const state = this.read(this.store, id, generation), now = this.now();
+      try {
+        const { ids, overflow } = await this.snapshot(id, now);
+        const seen = new Set(state.seen);
+        const fresh = !overflow && !state.overflow && state.seen !== null ? ids.filter(id => !seen.has(digest(id))) : [];
+        const { candidates, skipped } = await this.gmailCandidates(id, fresh.slice(0, batchLimit));
+        const flagged = await this.runModel(generation, candidates);
+        const added: UrgencyItem[] = [];
+        for (const i of flagged) {
+          const item = candidates[i];
+          if (!item) continue;
+          const threads: unknown = JSON.parse(await this.search(id, 'threads', 1, `id:"${item.id}"`));
+          const thread = Array.isArray(threads) ? threads[0] : undefined;
+          if (typeof thread === 'string' && threadId.test(thread)) added.push({ id: thread, subject: item.subject || '(No subject)' });
+        }
+        this.finish(this.store, id, state, ids, now, overflow, overflow || state.overflow || skipped || fresh.length > batchLimit, candidates.length, added);
+      } catch (error) {
+        this.save(this.store, id, { ...state, error: true });
+        throw error;
+      }
+    });
+  }
+  async pollZoho(onFailure: () => void) {
+    const generation = this.generation(), zoho = this.zoho;
+    if (!generation || !zoho) return;
+    for (const { id, store } of this.zohoAccounts()) {
+      if (this.generation() !== generation) return;
+      try {
+        await store.withAccountUrgencyLock(id, async () => {
+          const state = this.read(store, id, generation), now = this.now();
+          try {
+            const { folders } = await zoho.folders(id);
+            // Zoho may label multiple folders as type Inbox. Prefer the exact name.
+            const named = folders.filter(folder => folder.name.toLowerCase() === 'inbox');
+            const inboxes = named.length ? named : folders.filter(folder => folder.type.toLowerCase() === 'inbox');
+            if (inboxes.length !== 1) throw new MailError('URGENCY_ZOHO_INBOX_UNAVAILABLE');
+            const { messages, possiblyMore } = await zoho.search(id, 'newMails', 1, batchLimit);
+            const inbox = messages.filter(message => message.folderId === inboxes[0].folderId);
+            const seen = new Set(state.seen);
+            const fresh = state.seen === null ? [] : inbox.flatMap(message => {
+              const rawDate = message.receivedTime ?? message.receivedtime ?? '';
+              const time = /^\d{13}$/.test(rawDate) ? Number(rawDate) : Date.parse(rawDate);
+              if (!Number.isFinite(time) || time < now - day || time > now + 300_000 || seen.has(digest(message.messageId))) return [];
+              // Zoho supplies an API summary. Skip it if it resembles markup.
+              const excerpt = /<[^>]+>/.test(message.summary ?? '') ? '' : short(message.summary, 800);
+              const subject = short(message.subject, 300);
+              if (!subject && !excerpt) return [];
+              return [{ id: message.messageId, folderId: message.folderId, subject, excerpt, date: new Date(time).toISOString() }];
+            });
+            const candidates = fresh.slice(0, piBatchLimit);
+            const flagged = await this.runModel(generation, candidates);
+            const added = [...flagged].flatMap(i => {
+              const item = candidates[i];
+              return item ? [{ id: item.id, subject: item.subject || '(No subject)', folderId: item.folderId }] : [];
+            });
+            this.finish(store, id, state, inbox.map(message => message.messageId), now, false, possiblyMore || fresh.length > piBatchLimit, candidates.length, added);
+          } catch (error) {
+            this.save(store, id, { ...state, error: true });
+            throw error;
+          }
+        });
+      } catch { onFailure(); }
+    }
   }
 }

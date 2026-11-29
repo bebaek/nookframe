@@ -136,7 +136,7 @@ test('mail urgency review is private and mutations require an allowed origin', a
   const base = `http://127.0.0.1:${address.port}`, url = `${base}/api/mail/urgency`;
   try {
     assert.equal((await fetch(url)).status, 401);
-    assert.equal((await fetch(`${url}/fixture/enable`, { method: 'POST', headers: { Origin: origin } })).status, 401);
+    assert.equal((await fetch(`${url}/enable`, { method: 'POST', headers: { Origin: origin } })).status, 401);
     const login = await fetch(`${base}/auth/login`, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
     const Cookie = login.headers.get('set-cookie')!.split(';')[0];
     const headers = { Cookie, Origin: origin };
@@ -144,12 +144,15 @@ test('mail urgency review is private and mutations require an allowed origin', a
     assert.equal(response.headers.get('cache-control'), 'no-store');
     const body = await response.text();
     assert.doesNotMatch(body, /test-token-must-not-be-returned|fixture@example\.test/);
-    assert.equal(JSON.parse(body).accounts[0].enabled, false);
+    assert.deepEqual(JSON.parse(body), { enabled: false, accounts: [] });
     assert.equal((await fetch(url, { headers: { Cookie, Origin: 'https://foreign.example' } })).status, 403);
-    assert.equal((await fetch(`${url}/fixture/enable`, { headers })).status, 405);
-    assert.equal((await fetch(`${url}/fixture/enable`, { method: 'POST', headers: { Cookie } })).status, 403);
-    assert.equal((await fetch(`${url}/fixture/enable`, { method: 'POST', headers })).status, 409);
-    assert.equal((await fetch(`${url}/fixture/disable`, { method: 'POST', headers })).status, 204);
+    assert.equal((await fetch(`${url}/enable`, { headers })).status, 405);
+    assert.equal((await fetch(`${url}/enable`, { method: 'POST', headers: { Cookie } })).status, 403);
+    assert.equal((await fetch(`${url}/enable`, { method: 'POST', headers })).status, 204);
+    const enabled = await (await fetch(url, { headers })).json();
+    assert.equal(enabled.enabled, true);
+    assert.deepEqual(enabled.accounts.map(({ alias }: { alias: string }) => alias), ['fixture']);
+    assert.equal((await fetch(`${url}/disable`, { method: 'POST', headers })).status, 204);
   } finally { await app.close(); await workspace.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 

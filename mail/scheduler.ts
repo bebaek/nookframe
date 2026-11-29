@@ -35,7 +35,7 @@ export class MailScheduler {
   }
   constructor(private store: MailStore, private cli: string, private origin: string,
     private concurrency = mailConcurrency(), private launch: typeof spawn = spawn,
-    private log: MailLog = mailLog, private now: () => number = Date.now) {
+    private log: MailLog = mailLog, private now: () => number = Date.now, private agentDir?: string) {
     this.timer = setInterval(() => { void this.tick(); }, 60000);
     this.timer.unref();
     this.log('mail.scheduler.started', { checkIntervalMs: 60000, concurrency });
@@ -79,7 +79,8 @@ export class MailScheduler {
         try {
           child = this.launch(process.execPath, [this.cli, work, account.alias, '--scheduled'], {
             detached: true, stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, NOOKFRAME_MAIL_ATTEMPT_ID: attemptId,
-              MAIL_DIR: this.store.root, GOOGLE_DIR: this.store.google?.root ?? '', PUBLIC_ORIGIN: this.origin },
+              MAIL_DIR: this.store.root, GOOGLE_DIR: this.store.google?.root ?? '', PUBLIC_ORIGIN: this.origin,
+              NOOKFRAME_MAIL_PI_DIR: this.agentDir ?? '' },
           });
         } catch {
           this.log('mail.job.failed', { ...fields, errorCode: 'WORKER_SPAWN_FAILED', durationMs: Math.max(0, this.now() - started) }, 'error');

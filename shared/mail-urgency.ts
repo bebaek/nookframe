@@ -1,24 +1,22 @@
-export type UrgencyReason = 'schedule-change' | 'time-sensitive-deadline';
-
-export const urgencyReasons: Record<UrgencyReason, string> = {
-  'schedule-change': 'Subject suggests a near-term appointment, meeting, or travel change.',
-  'time-sensitive-deadline': 'Subject suggests a deadline today for a consequential task.',
-};
-
 export interface UrgencyItem {
-  thread: string;
+  id: string;
   subject: string;
-  timestamp: number;
-  reason: UrgencyReason;
+  folderId?: string;
 }
 
 export interface UrgencyAccount {
+  provider: 'gmail' | 'zoho';
   id: string;
   alias: string;
   polling: boolean;
-  enabled: boolean;
-  ready: boolean;
   checkedAt: number | null;
+  reviewed: number | null;
+  error: boolean;
   limited: boolean;
   items: UrgencyItem[];
+}
+
+export interface UrgencyReview {
+  enabled: boolean;
+  accounts: UrgencyAccount[];
 }
