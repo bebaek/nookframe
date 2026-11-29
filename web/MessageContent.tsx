@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { ResponseImage } from '../shared/protocol';
+import { PreviewButton, publishedHtmlArtifact, type OpenHtmlPreview } from './HtmlPreview';
 
 export function inlineImageUrl(url: string) {
   return /^\/(?:photos|response-images)\/[a-f0-9]{64}$/.test(url) || /^\/artifacts\/[a-f0-9]{64}\/[a-f0-9]{64}\/(?:preview|full)$/.test(url);
@@ -21,12 +22,22 @@ function ImagePreview({ url, description }: { url: string; description: string }
 export function ResponseImages({ images }: { images?: ResponseImage[] }) {
   return images?.length ? <div className="response-images">{images.map(image => <ImagePreview key={image.id} url={image.url} description={image.description || 'Response image'} />)}</div> : null;
 }
+const PreviewContext = createContext<OpenHtmlPreview | undefined>(undefined);
+function textContent(node: { type: string; value?: string; children?: { type: string }[] }): string {
+  return node.type === 'text' ? node.value ?? '' : node.children?.map(textContent).join('') ?? '';
+}
+const MarkdownLink: NonNullable<Components['a']> = ({ href, children, node }) => {
+  const open = useContext(PreviewContext);
+  if (!href) return <span>{children}</span>;
+  const artifact = open && node && publishedHtmlArtifact(textContent(node), href);
+  return <><a href={href} target="_blank" rel="noreferrer">{children}</a>{open && artifact && <PreviewButton artifact={artifact} open={open} />}</>;
+};
 // Stable component identities preserve image loading state during streaming updates.
 const markdownComponents: Components = {
     table: ({ children }) => <div className="markdown-table" role="region" aria-label="Markdown table" tabIndex={0}><table>{children}</table></div>,
-    a: ({ href, children }) => href ? <a href={href} target="_blank" rel="noreferrer">{children}</a> : <span>{children}</span>,
+    a: MarkdownLink,
     img: ({ src, alt }) => <ImagePreview key={typeof src === 'string' ? src : ''} url={typeof src === 'string' ? src : ''} description={alt || 'Response image'} />,
 };
-export function MessageContent({ text }: { text: string }) {
-  return <div className="markdown"><Markdown remarkPlugins={[remarkGfm]} skipHtml urlTransform={safeLink} components={markdownComponents}>{text}</Markdown></div>;
+export function MessageContent({ text, openPreview }: { text: string; openPreview?: OpenHtmlPreview }) {
+  return <PreviewContext.Provider value={openPreview}><div className="markdown"><Markdown remarkPlugins={[remarkGfm]} skipHtml urlTransform={safeLink} components={markdownComponents}>{text}</Markdown></div></PreviewContext.Provider>;
 }

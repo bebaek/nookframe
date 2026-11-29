@@ -105,7 +105,8 @@ export class FileStore {
         size += bytesRead;
       }
       const reference = await this.save(thread, basename(source), data.subarray(0, size));
-      return { ...reference, markdown: `[Download ${reference.name} (${reference.size} bytes)](${reference.url})` };
+      const label = reference.name.replace(/_/g, '\\_');
+      return { ...reference, markdown: `[Download ${label} (${reference.size} bytes)](${reference.url})` };
     } finally { await handle.close(); }
   }
 }

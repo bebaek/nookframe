@@ -420,6 +420,12 @@ Only copies published from that thread's output directory can be downloaded;
 symlinks and arbitrary filesystem paths are rejected. Downloads are always
 attachments with `application/octet-stream`, never inline executable content.
 
+For uploaded or published `.html` and `.htm` files, **Preview** opens the file
+in a separate workspace tab. Choose earlier files from the current conversation
+or download the original. Previews support up to 2 MiB of UTF-8 HTML with inline
+CSS and embedded raster images. Scripts, links, forms, and external resources
+are disabled. Raw HTML in chat messages is still ignored.
+
 Uploads and downloads require browser authentication; uploads also require an
 allowed Origin. File IDs are resolved within their originating thread. Like
 chat histories, all files belong to the one authenticated Nookframe owner—not
