@@ -85,10 +85,30 @@ export class ZohoMail {
   private load(path: string): any {
     try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return fail('ZOHO_LOCAL_STATE_UNAVAILABLE'); }
   }
-  private client(): Client {
+  private savedClient(): Client {
     const c = this.load(this.store.path('client.json'));
-    if (!secret(c?.clientId) || !secret(c?.clientSecret) || c.redirectUri !== this.redirectUri) fail('ZOHO_CLIENT_NOT_CONFIGURED');
+    if (!secret(c?.clientId) || !secret(c?.clientSecret) || typeof c.redirectUri !== 'string') fail('ZOHO_CLIENT_NOT_CONFIGURED');
     return c;
+  }
+  private client(): Client {
+    const c = this.savedClient();
+    if (c.redirectUri !== this.redirectUri) fail('ZOHO_CLIENT_NOT_CONFIGURED');
+    return c;
+  }
+  async migrateCallback(confirm = false) {
+    const migrate = () => {
+      const client = this.savedClient();
+      const needsUpdate = client.redirectUri !== this.redirectUri;
+      if (confirm && needsUpdate) {
+        // Pending consent used the previous redirect URI and cannot be replayed.
+        for (const file of readdirSync(this.store.path('pending'))) {
+          if (/^[a-f0-9]{64}\.json$/.test(file)) unlinkSync(this.store.path('pending', file));
+        }
+        this.store.write(this.store.path('client.json'), { ...client, redirectUri: this.redirectUri });
+      }
+      return { needsUpdate: !confirm && needsUpdate, updated: confirm && needsUpdate, callbackUrl: this.redirectUri };
+    };
+    return confirm ? this.store.locked('oauth', async () => migrate()) : migrate();
   }
   private account(name: string): Account {
     const a = this.load(this.store.path('accounts', alias(name) + '.json'));
