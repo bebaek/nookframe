@@ -27,6 +27,8 @@ import { clientContextCommand } from './client-context-extension.js';
 import { PresenceStore } from './agent-presence.js';
 import { explainModel } from './operations.js';
 import { createOpenAIQuotaReader } from './openai-quota.js';
+import { MailUrgency } from '../mail/urgency.js';
+import { privateCommand } from '../mail/commands.js';
 
 const extensionArgs = piExtensionArgs(process.env.NOOKFRAME_PI_EXTENSIONS);
 const promptExamples = parsePromptExamples(process.env.NOOKFRAME_PROMPT_EXAMPLES);
@@ -107,7 +109,7 @@ const app = createApp(workspace, {
     config: () => ({ model: { ...explainModel(existingPi ? { source: 'pi' } : resolveModelSelection(stateDir, agentDir, process.env)), scope: 'legacy-thread-fallback' }, newThreads: modelOperations.defaults() }),
     sessions: () => workspace.operationSessions(),
   },
-  mail: mailOAuth, zoho: new ZohoMail(join(mailStore.root, 'zoho'), publicOrigin), calendar: calendar.oauth, contacts: contactsRuntime(),
+  mail: mailOAuth, mailUrgency: new MailUrgency(mailStore, privateCommand), zoho: new ZohoMail(join(mailStore.root, 'zoho'), publicOrigin), calendar: calendar.oauth, contacts: contactsRuntime(),
   webDir: resolve(root, 'dist/web'), stateDir,
   terminal: new TerminalSession(workspaceDir, {
     ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),

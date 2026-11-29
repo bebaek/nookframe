@@ -7,6 +7,14 @@ import { indexTimeout } from './index-policy.js';
 import { nextMailWork, indexRetryPlan, retryPlan } from './jobs.js';
 import { mailLog, mailAttemptId, safeMailError, type MailLog } from './logging.js';
 import { classifyFailure, diagnosticErrorCode, type Diagnostic } from './diagnostics.js';
+import { MailUrgency } from './urgency.js';
+
+async function reviewUrgency(store: MailStore, id: string, run: typeof privateCommand, log: MailLog) {
+  try { await new MailUrgency(store, run).check(id); }
+  catch (error) {
+    if (!(error instanceof MailError && error.code === 'MAIL_BUSY')) log('mail.urgency.failed', { accountId: id }, 'warn');
+  }
+}
 
 export class MailCommandError extends MailError {
   constructor(readonly diagnostic: Diagnostic) { super(diagnosticErrorCode(diagnostic.category)); }
@@ -111,6 +119,7 @@ export async function syncMail(store: MailStore, name?: string, scheduled = fals
         errorCode: state.error ? safeMailError({ code: state.error }, 'SYNC_FAILED') : undefined,
         nextRetryAt: plan.nextRetryAt, indexNextRetryAt: indexRetryPlan(store.indexStatus(account.alias)).nextRetryAt,
         indexDeferred: !!state.indexDeferred, downloadCompleted: !!state.downloadCompletedAt }, state.status === 'ok' ? 'info' : 'warn');
+      if (scheduled && state.status === 'ok' && !state.indexDeferred) await reviewUrgency(store, account.alias, run, log);
       results.push({ account: store.accountLabel(account.alias), ...state });
       });
     } catch (error) {
@@ -158,6 +167,9 @@ export async function indexMail(store: MailStore, name: string, run: typeof priv
       const state = await indexUnlocked(store, account, run, sync?.downloadCompletedAt);
       log('mail.job.succeeded', { ...fields, durationMs: Date.now() - started, failures: state.failures,
         nextRetryAt: indexRetryPlan(state).nextRetryAt });
+      if (scheduled && state.completeThrough && (sync?.status === 'ok' || (sync?.status === 'failed' && sync.phase === 'index'))) {
+        await reviewUrgency(store, account.alias, run, log);
+      }
       return { account: store.accountLabel(name), index: state, partial: !state.completeThrough };
     });
   } catch (error) {

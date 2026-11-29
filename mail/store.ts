@@ -155,6 +155,11 @@ export class MailStore {
   async withAccountSyncLock<T>(name: string, action: () => Promise<T>): Promise<T> {
     return this.lock(this.syncTarget(name), action);
   }
+  async withAccountUrgencyLock<T>(name: string, action: () => Promise<T>): Promise<T> {
+    const target = this.path('state', this.accountId(name), '.urgency-lock');
+    mkdirSync(target, { recursive: true, mode: 0o700 });
+    return this.lock(target, action);
+  }
   async accountSyncLocked(name: string) {
     return lockfile.check(this.syncTarget(name), { stale: 60000 });
   }

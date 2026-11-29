@@ -685,6 +685,28 @@ flow. Subprocess/provider diagnostics are intentionally suppressed, not dumped i
 chat or container logs. A killed sync may retain a `syncing` status and a short-lived
 stale lock until the next run; inspect timestamps, never blindly remove active locks.
 
+## Mail urgency review
+
+Open **Workspace controls → Mail urgency review** and enable it for an indexed
+Gmail account with periodic sync. The feature is off by default. It takes a
+baseline of the local Inbox at opt-in, then checks after successful periodic
+sync and indexing (including a scheduled retry of deferred indexing). Manual
+sync/index runs and Zoho do not trigger checks.
+
+The local classifier only examines subjects of new-to-the-indexed-Inbox unread
+mail dated within the past 24 hours. It looks for near-term schedule changes and
+consequential deadlines. It does not read bodies or attachments, call a model,
+verify senders, or guarantee that it catches urgent mail. Checks are bounded to
+50 newly seen messages; above 500 recent Inbox messages the check skips that
+batch and reestablishes a baseline once volume drops. The review indicates when
+checks are limited.
+
+The review shows the subject, reason, and a `mailctl read` reference. **Not
+urgent** hides that thread from review; it does not mark mail read or retrain the
+classifier. The review keeps up to 50 flags per account for up to seven days and
+deduplicates by thread while retained. Disabling clears the review and its
+baseline. Nothing is sent and no notifications or remote mailbox changes occur.
+
 ## Independent local-index retries
 
 Enabled jobs now retry failed indexes even while downloads are blocked by Gmail

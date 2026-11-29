@@ -19,6 +19,7 @@ import { useClientContext } from './ClientContext';
 import { MessageContent, ResponseImages } from './MessageContent';
 import { UserMessageContent } from './UserMessageContent';
 import { PhotoPicker, PhotoPreviews, type DraftPhoto } from './Photos';
+import { MailUrgencyReview } from './MailUrgencyReview';
 const TerminalPane = lazy(() => import('./TerminalPane').then(module => ({ default: module.TerminalPane })));
 const viewShortcut = { 'aria-keyshortcuts': 'Control+Shift+Enter Meta+Shift+Enter', title: 'Switch views: Ctrl+Shift+Enter / ⌘+Shift+Enter' };
 
@@ -400,6 +401,7 @@ function App() {
         {attention.available ? <details className="notification-help"><summary>About delivery</summary><p>Background push works even with the page closed. Delivery requires internet and browser background access. If push is unavailable, keep this page open and connected.</p></details> : <p className="notification-help">Browser notifications are unavailable here.</p>}
         {attention.status && <p role="status">{attention.status}</p>}
       </section>
+      <MailUrgencyReview />
       {state && <section className="thread-picker">
         <ThreadSearch threads={state.threads} disabled={!connected || pending || uploading || state.threadChanging} select={id => command('switch_thread', undefined, id)} />
         <ThreadSelect threads={state.threads} selected={state.threadId} unread={unread}
