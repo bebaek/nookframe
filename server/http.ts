@@ -20,6 +20,7 @@ import { allowedBrowserOrigins } from './origins.js';
 import { PhotoStore, photoId, validPhotoId, MAX_PHOTO_BYTES, type PhotoContent } from './photos.js';
 import { ArtifactStore } from './artifacts.js';
 import { FileStore, MAX_FILE_BYTES } from './files.js';
+import { htmlPreviewPolicy, MAX_HTML_PREVIEW_BYTES, renderHtmlPreview } from './html-preview.js';
 
 import { defaultPromptExamples } from './prompt-examples.js';
 import type { PresenceStore } from './agent-presence.js';
@@ -292,6 +293,23 @@ export function createApp(workspace: Workspace | Workspaces, config: { restartPr
       if (!config.presence) { res.writeHead(404).end(); return; }
       try { res.end(JSON.stringify(config.presence.list())); }
       catch { res.writeHead(503).end(JSON.stringify({ error: 'Agent presence unavailable; do not assume resources are free' })); }
+      return;
+    }
+    const htmlPreview = /^\/files\/([a-f0-9]{64})\/([a-f0-9]{64})\/html-preview$/.exec(req.url ?? '');
+    if (htmlPreview) {
+      res.setHeader('Content-Security-Policy', htmlPreviewPolicy);
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      if (!sessions.identify(req.headers.cookie, cookieName)) { res.writeHead(401).end('Sign in to preview this file.'); return; }
+      if (req.method !== 'GET') { res.writeHead(405, { Allow: 'GET' }).end(); return; }
+      try {
+        const file = await files?.read(htmlPreview[1], htmlPreview[2]);
+        if (!sessions.identify(req.headers.cookie, cookieName)) { res.writeHead(401).end('Sign in to preview this file.'); return; }
+        if (!file || !/\.html?$/i.test(file.name)) { res.writeHead(404).end('HTML preview unavailable.'); return; }
+        if (file.data.length > MAX_HTML_PREVIEW_BYTES) { res.writeHead(413).end('Preview is limited to 2 MiB. Download the original to inspect it.'); return; }
+        const html = renderHtmlPreview(file.data);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.end(html);
+      } catch { res.writeHead(404).end('HTML preview unavailable.'); }
       return;
     }
     if (req.url === '/files' || req.url?.startsWith('/files/')) {

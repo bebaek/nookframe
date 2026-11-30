@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TakeoverPanel } from './TakeoverPanel';
 import { ThreadSearch } from './ThreadSearch';
@@ -17,7 +17,8 @@ import { useAttentionNotifications } from './useAttentionNotifications';
 import { usePushFocus } from './usePushFocus';
 import { useClientContext } from './ClientContext';
 import { MessageContent, ResponseImages } from './MessageContent';
-import { UserMessageContent } from './UserMessageContent';
+import { userAttachments, UserMessageContent } from './UserMessageContent';
+import { htmlArtifact, HtmlPreviewPane, publishedHtmlArtifacts, type HtmlArtifact } from './HtmlPreview';
 import { PhotoPicker, PhotoPreviews, type DraftPhoto } from './Photos';
 import { MailUrgencyReview } from './MailUrgencyReview';
 const TerminalPane = lazy(() => import('./TerminalPane').then(module => ({ default: module.TerminalPane })));
@@ -64,8 +65,34 @@ function App() {
   const takeoverTarget = useRef<string | undefined>(undefined);
   const openedTakeovers = useRef(new Set<string>());
   const [pending, setPending] = useState(false);
-  const [tab, setTab] = useState<'chat' | 'terminal'>('chat');
+  const [tab, setTab] = useState<'chat' | 'terminal' | 'preview'>('chat');
   const [terminalOpened, setTerminalOpened] = useState(false);
+  const [previewByThread, setPreviewByThread] = useState<Record<string, string>>({});
+  const htmlArtifacts = useMemo(() => {
+    const artifacts = new Map<string, HtmlArtifact>();
+    for (const message of state?.messages ?? []) {
+      if (message.tool) continue;
+      if (message.role === 'assistant') {
+        for (const artifact of publishedHtmlArtifacts(message.text)) artifacts.set(artifact.downloadUrl, artifact);
+      } else if (message.role === 'user') {
+        for (const file of userAttachments(message.text).files) {
+          const artifact = htmlArtifact(file.name, file.url);
+          if (artifact) artifacts.set(artifact.downloadUrl, artifact);
+        }
+      }
+    }
+    return [...artifacts.values()].reverse();
+  }, [state?.messages]);
+  const selectedPreview = htmlArtifacts.find(artifact => artifact.downloadUrl === previewByThread[state?.threadId ?? '']);
+  const previewTab = useRef<HTMLButtonElement>(null);
+  function openPreview(artifact: HtmlArtifact) {
+    if (!state?.threadId) return;
+    setPreviewByThread(current => ({ ...current, [state.threadId]: artifact.downloadUrl }));
+    if (tab !== 'preview') {
+      setTab('preview');
+      previewTab.current?.focus();
+    }
+  }
   const socket = useRef<WebSocket | null>(null);
   const activeThread = useRef(initialThread());
   const startRequest = useRef<string | undefined>((() => {
@@ -149,7 +176,7 @@ function App() {
   function lock() {
     inputHistory.reset();
     setSignedIn(false); setConnected(false); setState(undefined); setDrafts({});
-    setTerminalOpened(false); setTab('chat'); setToken('');
+    setTerminalOpened(false); setPreviewByThread({}); setTab('chat'); setToken('');
     sent.current = null; setPending(false);
     upload.current?.abort(); setPhotoDrafts({});
     catalog.current = []; setUnread(new Set());
@@ -381,6 +408,7 @@ function App() {
       {signedIn && <nav className="tabs" role="tablist" aria-label="Workspace views">
         <button type="button" role="tab" aria-selected={tab === 'chat'} {...viewShortcut} onClick={() => setTab('chat')}>Chat</button>
         <button ref={terminalTab} type="button" role="tab" aria-selected={tab === 'terminal'} {...viewShortcut} onClick={() => { setTerminalOpened(true); setTab('terminal'); }}>Terminal</button>
+        <button ref={previewTab} id="html-preview-tab" type="button" role="tab" aria-selected={tab === 'preview'} aria-controls="html-preview-pane" onClick={() => setTab('preview')}>Preview</button>
       </nav>}
       <span role="status" className={connected ? 'badge online' : 'badge'}>{connected ? runStatus || 'Ready' : signedIn ? 'Connecting…' : 'Locked'}</span>
       {signedIn && <button type="button" className="secondary controls-toggle" aria-label="Workspace controls" popoverTarget="workspace-controls">⋯</button>}
@@ -449,7 +477,7 @@ function App() {
             }}>{example}</button>
           )}</div>}
         </div>}
-        {state?.messages.map(message => message.tool ? <ToolCard key={`${state.threadId}:${message.tool.id}`} tool={message.tool} /> : <article key={message.id} className={`message ${message.role}`}><label>{message.role === 'toolResult' ? 'Tool result' : message.role}</label>{message.role === 'toolResult' ? <details><summary>Output</summary><pre>{message.text}</pre></details> : message.role === 'assistant' ? <MessageContent text={message.text} /> : <UserMessageContent text={message.text} />}<PhotoPreviews photos={message.photos} /><ResponseImages images={message.images} />{message.details && <details><summary>Tool calls</summary><pre>{message.details}</pre></details>}{message.error && <p className="error">{message.error}</p>}</article>)}
+        {state?.messages.map(message => message.tool ? <ToolCard key={`${state.threadId}:${message.tool.id}`} tool={message.tool} /> : <article key={message.id} className={`message ${message.role}`}><label>{message.role === 'toolResult' ? 'Tool result' : message.role}</label>{message.role === 'toolResult' ? <details><summary>Output</summary><pre>{message.text}</pre></details> : message.role === 'assistant' ? <MessageContent text={message.text} openPreview={openPreview} /> : <UserMessageContent text={message.text} openPreview={openPreview} />}<PhotoPreviews photos={message.photos} /><ResponseImages images={message.images} />{message.details && <details><summary>Tool calls</summary><pre>{message.details}</pre></details>}{message.error && <p className="error">{message.error}</p>}</article>)}
         {state?.liveText && <article className="message assistant"><label>pi · writing</label><MessageContent text={state.liveText} /></article>}
         </div>
       </main>
@@ -465,6 +493,7 @@ function App() {
       }} aria-label="Message" aria-keyshortcuts="Control+Enter Meta+Enter" title="Focus message: Ctrl+Enter / ⌘+Enter" placeholder="Message pi…" value={draft} maxLength={32000} onChange={e => { inputHistory.reset(); setDrafts(current => ({ ...current, [state?.threadId ?? '']: e.target.value })); }} readOnly={composerReadOnly} rows={1} /><div className="actions">{(state?.busy || state?.backgroundRun) ? <button key="stop" type="button" disabled={!connected || pending || state?.backgroundRun?.stopping} onClick={() => command('stop')}>{state?.backgroundRun?.stopping ? 'Stopping…' : 'Stop'}</button> : <button key="send" type="submit" disabled={!canSend}>Send</button>}</div></form></footer>
       </section>
       {terminalOpened && <Suspense fallback={<p hidden={tab !== 'terminal'}>Opening terminal…</p>}><TerminalPane visible={tab === 'terminal'} /></Suspense>}
+      <HtmlPreviewPane artifacts={htmlArtifacts} selected={selectedPreview} select={openPreview} visible={tab === 'preview'} />
     </>}
   </div>;
 }
