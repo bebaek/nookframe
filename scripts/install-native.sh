@@ -62,22 +62,15 @@ fi
   printf 'exec node dist/server/main.js\n'
 } > .local/start
 chmod 700 .local/start
-# Foreground and isolated launches don't need a user service. If the user
-# manager is available, prepare the helper without starting either service.
-if [[ "$pi_mode" == existing ]] && command -v systemctl >/dev/null &&
-   service_dir=$(systemctl --user show nookframe.service -p WorkingDirectory --value 2>/dev/null); then
-  if [[ -z "$service_dir" || "$service_dir" -ef "$PWD" ]]; then
-    make install-restart-helper
-  else
-    printf 'Skipping restart helper: nookframe.service targets another checkout.\n' >&2
-  fi
-fi
 if [[ "$pi_mode" == isolated ]]; then
   printf '\nLog in with:\n  PI_CODING_AGENT_DIR="$PWD/.local/agent" ./node_modules/.bin/pi\n'
 else
   printf '\nUses your existing Pi profile and sessions (stable Pi 1.x >=1.5.0, official installer or npm). No separate login.\nWARNING: Close terminal Pi before opening a shared chat. Stop Nookframe before resuming it in Pi. Closing a browser tab is NOT a handoff.\n'
 fi
 printf '\nRun .local/start and open http://localhost:3000\n'
+if [[ "$OSTYPE" == linux* ]]; then
+  printf 'For a Linux systemd user service instead, run make install-native-service from a host terminal.\n'
+fi
 if [[ "$mode" == --local ]]; then
   printf 'WARNING: Tokenless local access trusts all local users. Do not proxy, tunnel, or port-forward this listener.\n'
 else
