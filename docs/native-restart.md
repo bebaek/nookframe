@@ -2,7 +2,7 @@
 
 For the Linux existing-Pi **user** service `nookframe.service`, running Node directly (or via an `exec` wrapper) with the checkout as its working directory. Requires systemd, curl, flock, installed build dependencies in the checkout, and the same `XDG_RUNTIME_DIR` in both services. The helper runs `node --run build` with the running service’s Node executable; npm need not be on systemd’s `PATH`. Set `Environment=NOOKFRAME_RESTART_PORT=...` in the helper unit if the app doesn't listen on loopback port 3000. The installer sets the helper’s `WorkingDirectory` to the checkout. Use a systemd user drop-in for custom port settings.
 
-The native existing-Pi installer prepares the helper when user systemd is available. For an existing installation, run this once from a **host terminal** (it does not restart the app):
+[`make install-native-service`](../README.md#run-continuously-with-linux-user-systemd) installs the helper for existing-Pi launchers. If you registered `nookframe.service` manually, install just the helper once from a **host terminal** (it does not restart the app):
 
 ```sh
 cd ~/code/nookframe

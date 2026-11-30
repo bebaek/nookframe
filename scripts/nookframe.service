@@ -1,0 +1,14 @@
+[Unit]
+Description=Nookframe native workspace
+
+[Service]
+Type=exec
+WorkingDirectory=$checkout
+Environment="PATH=$service_path"
+ExecStart=/bin/bash .local/start
+Restart=on-failure
+RestartSec=5s
+KillMode=mixed
+
+[Install]
+WantedBy=default.target

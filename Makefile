@@ -1,8 +1,27 @@
 .DEFAULT_GOAL := help
-.PHONY: help restart restart-unconfirmed install-restart-helper
+.PHONY: help install-native install-native-service install-native-tools native-tools-plan restart restart-unconfirmed install-restart-helper
 
 help:
-	@printf '%s\n' 'make restart                 Queue a native user-service restart' 'make restart-unconfirmed     Allow restart with unconfirmed agent exits' 'make install-restart-helper  Install the helper from a host terminal'
+	@printf '%s\n' \
+		'make install-native          Build and create a native launcher (NATIVE_INSTALL_ARGS=...)' \
+		'make install-native-service  Enable and start the built launcher with Linux user systemd' \
+		'make install-native-tools    Install useful Linux host packages (may use sudo)' \
+		'make native-tools-plan       Preview the host package command' \
+		'make restart                 Queue a native user-service restart' \
+		'make restart-unconfirmed     Allow restart with unconfirmed agent exits' \
+		'make install-restart-helper  Install the helper from a host terminal'
+
+install-native:
+	@bash scripts/install-native.sh $(NATIVE_INSTALL_ARGS)
+
+install-native-service:
+	@python3 scripts/install-native-service.py
+
+install-native-tools:
+	@bash scripts/install-native-tools.sh
+
+native-tools-plan:
+	@bash scripts/install-native-tools.sh --dry-run
 
 restart:
 	@state=$$(systemctl --user show nookframe-restart.service -p LoadState --value) || exit 1; \

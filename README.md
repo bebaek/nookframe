@@ -24,18 +24,19 @@ Nookframe checkout:
 
 ```bash
 # 1. Install (existing Pi + token authentication by default).
-bash scripts/install-native.sh
-# For tokenless access on a private single-user host, use --local instead.
+make install-native
+# For tokenless access on a private single-user host:
+# make install-native NATIVE_INSTALL_ARGS=--local
 
 # 2. Close terminal Pi for any chats you will open in Nookframe.
 # Existing credentials/settings are reused; no separate login.
 
-# 3. Start; open http://localhost:3000.
+# 3. Choose one: start in the foreground, or install the Linux user service below.
 .local/start
 ```
 
-For token authentication, read `.local/access-token` privately in your editor
-and enter it in the browser. Never commit or log the token.
+Open **http://localhost:3000**. For token authentication, read `.local/access-token`
+privately in your editor and enter it in the browser. Never commit or log the token.
 
 Defaults: loopback-only port **3000**, new-chat workspace **`.local/workspace`**,
 existing Pi profile **`PI_CODING_AGENT_DIR` or `~/.pi/agent`**, application state
@@ -71,12 +72,65 @@ Use `bash scripts/install-native.sh --isolated` for the previous dedicated
 Existing launchers and container/manual deployments are unchanged; the server
 uses this PoC only when `NOOKFRAME_PI_MODE=existing`. No sessions are migrated
 from the legacy `workspace-sessions` directory.
-The installer builds this checkout and creates the launcher; it does not use
-sudo, install the main service, start the server, or overwrite an existing launcher.
-For existing-Pi installs with user systemd, it also installs a restart helper.
-If running as `nookframe.service`, use [`make restart`](docs/native-restart.md).
+The installer builds this checkout and creates the launcher. It does not use
+sudo, register a service, start the server, or overwrite an existing launcher.
 
-To choose a workspace, stop the server and restart:
+### Optional Linux host utilities
+
+From a host terminal, preview and install useful distro packages:
+
+```sh
+make native-tools-plan
+make install-native-tools
+```
+
+This uses `apt-get` or `dnf` and invokes `sudo` if needed. It installs `tmux`
+(for persistent Terminal panes across browser reconnects), `jq`, `rg`
+(`ripgrep`), `curl`, and `flock` (`util-linux`). The restart helper needs both
+`curl` and `flock`. On other systems, install these tools using your package
+manager. This does not install Node.js or Pi, upgrade the system, or modify
+services. Neither native install target runs it automatically.
+
+### Run continuously with Linux user systemd
+
+From a **host terminal** with a working `systemctl --user`, as the regular
+user who owns the checkout (no `sudo`), run `make install-native` once as
+above. Skip it if you already have a built `.local/start`. Stop any foreground
+Nookframe instance, then run:
+
+```sh
+make install-native-service
+systemctl --user status nookframe.service
+journalctl --user -u nookframe.service -f
+```
+
+Open **http://localhost:3000** and sign in as above. This enables and starts
+`nookframe.service`, which restarts on failure. Keep the checkout and selected
+Node.js installation in place; the unit runs `.local/start` from this checkout
+using the Node.js selected in your shell at registration. It does not source
+shell startup files or inherit the installing shell's environment. For persistent
+settings such as `PORT` or `WORKSPACE_DIR`, use a drop-in via
+`systemctl --user edit nookframe.service` (under `[Service]`, add e.g.
+`Environment=WORKSPACE_DIR=/absolute/project/path`). If you change `PORT`,
+also [configure the restart helper's port](docs/native-restart.md) before
+using `make restart`.
+
+To start at boot and keep running after your last login session ends, enable
+lingering for this account:
+
+```sh
+loginctl enable-linger "$USER"
+```
+
+If policy denies this, ask the host administrator. The installer does not change
+linger settings or replace a different existing unit. Existing-Pi installs also
+register the [restart helper](docs/native-restart.md); use `make restart` for
+routine build-and-restart with chat draining. For isolated Pi, use
+`systemctl --user restart nookframe.service` when no tasks are active.
+To stop the service and disable automatic startup without deleting any data,
+run `systemctl --user disable --now nookframe.service` from the host terminal.
+
+For a foreground launch in a different workspace, stop the server first, then run:
 
 ```bash
 WORKSPACE_DIR="$HOME/projects/my-project" .local/start
