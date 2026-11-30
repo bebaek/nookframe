@@ -213,6 +213,29 @@ export function createApp(workspace: Workspace | Workspaces, config: { restartPr
       } catch { res.writeHead(503).end(JSON.stringify({ error: 'Thread search unavailable' })); }
       return;
     }
+    if (req.url === '/api/push/mail') {
+      res.setHeader('Content-Type', 'application/json');
+      const id = sessions.identify(req.headers.cookie, cookieName);
+      if (!id) { res.writeHead(401).end(); return; }
+      if (req.method === 'GET') {
+        if (req.headers.origin !== undefined && !acceptsOrigin(req.headers.origin)) { res.writeHead(403).end(); return; }
+        res.end(JSON.stringify({ available: !!push?.has(id), enabled: !!push?.mailEnabled(id) })); return;
+      }
+      if (!acceptsOrigin(req.headers.origin)) { res.writeHead(403).end(); return; }
+      if (!push || !config.mailUrgency) { res.writeHead(503).end(); return; }
+      try {
+        if (req.method === 'DELETE') push.setMail(id, false, undefined);
+        else if (req.method === 'POST') {
+          if (req.headers['content-type']?.split(';')[0] !== 'application/json') { res.writeHead(415).end(); return; }
+          let body = '';
+          for await (const chunk of req) { body += chunk.toString(); if (Buffer.byteLength(body) > 512) throw new Error(); }
+          if (!sessions.valid(id)) { res.writeHead(401).end(); return; }
+          push.setMail(id, true, JSON.parse(body).timezone);
+        } else { res.writeHead(405, { Allow: 'GET, POST, DELETE' }).end(); return; }
+        res.writeHead(204).end();
+      } catch { res.writeHead(400).end(); }
+      return;
+    }
     if (req.url === '/api/push') {
       res.setHeader('Content-Type', 'application/json');
       const id = sessions.identify(req.headers.cookie, cookieName);
@@ -705,6 +728,9 @@ export function createApp(workspace: Workspace | Workspaces, config: { restartPr
     });
   });
   return {
+    notifyUrgentMail: async () => {
+      if (push?.hasMailRecipients && config.mailUrgency) await push.notifyMail(config.mailUrgency.notificationCandidates());
+    },
     notifyJob: async (threadId: string) => { await push?.notify(undefined, [threadId]); },
     server,
     async close() {

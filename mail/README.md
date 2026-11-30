@@ -706,9 +706,15 @@ added later. Existing Inbox mail establishes a baseline and isn't backfilled.
 Each check sends up to 12 selected messages' subjects, dates, and short plain-text
 excerpts to the default provider and model in Nookframe’s Pi profile. Changes to
 that default take effect automatically. Review has no agent tools or conversation
-history and does not send HTML or attachments, open links, change mail, or send
-notifications. Gmail flags are grouped by thread after classification; Zoho
-flags are per message.
+history and does not send HTML or attachments, open links, change mail. A flag must have a concrete action cutoff within 24 hours and is
+hidden once that cutoff passes. Gmail flags are grouped by thread; Zoho flags
+are per message.
+
+To try push alerts, enable background browser notifications and then check
+**Notify me about urgent mail** in the review panel on each device. Existing
+flags are not sent. New flags are deduplicated per device, and alerts during
+10 p.m.–7 a.m. in the timezone captured at opt-in are dropped, not queued.
+The alert contains no mail details and opens the review when tapped.
 
 The review shows when each account last succeeded, how many messages were checked,
 and whether checks failed or were limited. **Not urgent** hides a flag without

@@ -30,9 +30,10 @@ test('Pi model input excludes HTML, attachments, embedded messages and common qu
   assert.deepEqual(extractUrgencyCandidate([[{ id: 'fixture', headers: { Subject: 'Test' }, body }]], 'fixture'),
     { subject: 'Test', excerpt: 'Action today.', date: '' });
   assert.equal(extractUrgencyCandidate({ id: 'another', headers: { Subject: 'Test' }, body }, 'fixture'), undefined);
-  assert.deepEqual([...parseUrgencyVerdicts('["urgent","uncertain","not_urgent"]', 3)], [0]);
-  for (const value of ['["urgent"]', '["urgent",true]', '["urgent","maybe"]', '```["urgent","urgent"]```']) {
-    assert.throws(() => parseUrgencyVerdicts(value, 2), { code: 'URGENCY_PI_INVALID_RESPONSE' });
+  const now = Date.parse('2026-11-30T15:00:00Z'), cutoff = '2026-11-30T16:00:00Z';
+  assert.deepEqual([...parseUrgencyVerdicts(JSON.stringify([cutoff, null, '2026-11-30T14:00:00Z', '2026-12-02T15:00:00Z']), 4, now)], [[0, Date.parse(cutoff)]]);
+  for (const value of ['["urgent"]', '[null,true]', '[null,"maybe"]', '[null,"2026-11-31T16:00:00Z"]', '```[null,null]```']) {
+    assert.throws(() => parseUrgencyVerdicts(value, 2, now), { code: 'URGENCY_PI_INVALID_RESPONSE' });
   }
 });
 
@@ -57,7 +58,7 @@ test('workspace opt-in baselines Gmail and classifies individual new unread mess
   const review = new MailUrgency(store, privateCommand, () => now, async candidates => {
     batches.push(candidates);
     if (unavailable) throw new Error('private provider detail');
-    return new Set(candidates.map((item, i) => item.excerpt.includes('urgent details') ? i : -1).filter(i => i >= 0));
+    return new Map(candidates.flatMap((item, i) => item.excerpt.includes('urgent details') ? [[i, now + 60_000] as const] : []));
   });
   function deliver(name: string, subject: string, body: string, ago: number, parent = '', read = false) {
     writeFileSync(store.path('maildir', id, 'INBOX', read ? 'cur' : 'new', `${name}${read ? ':2,S' : ''}`),
@@ -86,6 +87,11 @@ test('workspace opt-in baselines Gmail and classifies individual new unread mess
   assert.deepEqual(batches[1].map(x => x.subject), ['Thanks for the update', 'Regarding your interview']);
   assert.ok(batches[1].every(x => Object.keys(x).sort().join(',') === 'date,excerpt,subject'));
   assert.deepEqual(account.items.map(item => item.subject), ['Regarding your interview']);
+  const notifications = review.notificationCandidates();
+  assert.equal(notifications.length, 1);
+  assert.deepEqual(Object.keys(notifications[0]), ['key', 'flaggedAt', 'actionUntil']);
+  assert.deepEqual(new MailUrgency(store, privateCommand, () => now + 60_000).notificationCandidates(), []);
+  assert.deepEqual(new MailUrgency(store, privateCommand, () => now + 60_000).list().accounts[0].items, []);
   await review.dismiss('gmail', account.id, account.items[0].id);
   await check();
   assert.deepEqual(review.list().accounts[0].items, []);
@@ -119,7 +125,7 @@ test('Zoho polls only when enabled and only submits newly seen unread Inbox summ
     return { untrusted: true, source: 'live_zoho', account: 'work', localAccountId: 'work', start: 1, limit: 50, possiblyMore: false, nextStart: null, messages };
   };
   const batches: UrgencyCandidate[][] = [];
-  const review = new MailUrgency(store, privateCommand, () => now, async input => { batches.push(input); return new Set([0]); }, zoho);
+  const review = new MailUrgency(store, privateCommand, () => now, async input => { batches.push(input); return new Map([[0, now + 60_000]]); }, zoho);
   const fail = () => assert.fail('Zoho review failed');
   await review.pollZoho(fail);
   assert.equal(folderCalls, 0);
@@ -130,7 +136,7 @@ test('Zoho polls only when enabled and only submits newly seen unread Inbox summ
   await review.pollZoho(fail);
   assert.deepEqual(batches[0], [{ subject: fresh.subject, excerpt: fresh.summary, date: new Date(now).toISOString() }]);
   const account = review.list().accounts.find(account => account.provider === 'zoho')!;
-  assert.deepEqual(account.items, [{ id: '101', folderId: '12', subject: fresh.subject }]);
+  assert.deepEqual(account.items, [{ id: '101', folderId: '12', subject: fresh.subject, actionUntil: now + 60_000 }]);
   await review.dismiss('zoho', 'work', '101');
   assert.deepEqual(review.list().accounts.find(account => account.provider === 'zoho')?.items, []);
 });

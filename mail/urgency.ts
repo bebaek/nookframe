@@ -17,7 +17,9 @@ const candidateQuery = (ids: string[]) => `folder:INBOX AND tag:unread AND NOT t
 const short = (text: unknown, max: number) => typeof text === 'string' ? text.slice(0, max).replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim() : '';
 const absent = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT';
 
-type Entry = UrgencyItem & { flaggedAt: number; dismissed?: true };
+type Entry = UrgencyItem & { flaggedAt: number; actionUntil?: number; dismissed?: true };
+type ActionableItem = UrgencyItem & { actionUntil: number };
+const actionable = (entry: Entry, now: number) => !entry.dismissed && (entry.actionUntil ?? 0) > now;
 interface State {
   generation: string;
   seen: string[] | null;
@@ -106,9 +108,16 @@ export class MailUrgency {
     const accounts = this.accounts().map(({ store, ...account }): UrgencyAccount => {
       const state = this.read(store, account.id, generation);
       return { ...account, checkedAt: state.checkedAt, reviewed: state.reviewed, error: !!state.error, limited: state.limited,
-        items: state.entries.filter(entry => !entry.dismissed && entry.flaggedAt > cutoff).map(({ id, subject, folderId }) => ({ id, subject, folderId })) };
+        items: state.entries.filter(entry => actionable(entry, this.now()) && entry.flaggedAt > cutoff).map(({ id, subject, folderId, actionUntil }) => ({ id, subject, folderId, actionUntil })) };
     });
     return { enabled: true, accounts };
+  }
+  notificationCandidates() {
+    const generation = this.generation(), now = this.now();
+    if (!generation) return [];
+    return this.accounts().flatMap(({ store, provider, id }) => this.read(store, id, generation).entries
+      .filter(entry => actionable(entry, now))
+      .map(entry => ({ key: digest(`${provider}:${id}:${entry.id}`), flaggedAt: entry.flaggedAt, actionUntil: entry.actionUntil! })));
   }
   async dismiss(provider: 'gmail' | 'zoho', id: string, item: string) {
     const generation = this.generation();
@@ -136,19 +145,20 @@ export class MailUrgency {
     });
   }
   private async runModel(generation: string, candidates: UrgencyCandidate[]) {
-    if (!candidates.length || this.generation() !== generation) return new Set<number>();
+    if (!candidates.length || this.generation() !== generation) return new Map<number, number>();
     if (!this.classify) throw new MailError('URGENCY_PI_DEFAULT_REQUIRED');
     return this.classify(candidates.map(({ subject, excerpt, date }) => ({ subject, excerpt, date })));
   }
   private finish(store: MailStore, id: string, state: State, ids: string[], now: number, overflow: boolean,
-    limited: boolean, count: number, added: UrgencyItem[]) {
+    limited: boolean, count: number, added: ActionableItem[]) {
     const entries = state.entries.filter(entry => entry.flaggedAt > now - retention);
     const existing = new Set(entries.map(item => item.id));
+    const flaggedAt = this.now();
     const unique = added.filter(item => {
-      if (existing.has(item.id)) return false;
+      if (item.actionUntil <= flaggedAt || existing.has(item.id)) return false;
       existing.add(item.id); return true;
     });
-    entries.unshift(...unique.map(item => ({ ...item, flaggedAt: now })));
+    entries.unshift(...unique.map(item => ({ ...item, flaggedAt })));
     this.save(store, id, { generation: state.generation, seen: ids.map(digest), overflow, limited,
       checkedAt: now, reviewed: count, entries: entries.slice(0, batchLimit) });
   }
@@ -164,13 +174,13 @@ export class MailUrgency {
         const fresh = !overflow && !state.overflow && state.seen !== null ? ids.filter(id => !seen.has(digest(id))) : [];
         const { candidates, skipped } = await this.gmailCandidates(id, fresh.slice(0, batchLimit));
         const flagged = await this.runModel(generation, candidates);
-        const added: UrgencyItem[] = [];
-        for (const i of flagged) {
+        const added: ActionableItem[] = [];
+        for (const [i, actionUntil] of flagged) {
           const item = candidates[i];
           if (!item) continue;
           const threads: unknown = JSON.parse(await this.search(id, 'threads', 1, `id:"${item.id}"`));
           const thread = Array.isArray(threads) ? threads[0] : undefined;
-          if (typeof thread === 'string' && threadId.test(thread)) added.push({ id: thread, subject: item.subject || '(No subject)' });
+          if (typeof thread === 'string' && threadId.test(thread)) added.push({ id: thread, subject: item.subject || '(No subject)', actionUntil });
         }
         this.finish(this.store, id, state, ids, now, overflow, overflow || state.overflow || skipped || fresh.length > batchLimit, candidates.length, added);
       } catch (error) {
@@ -208,9 +218,9 @@ export class MailUrgency {
             });
             const candidates = fresh.slice(0, piBatchLimit);
             const flagged = await this.runModel(generation, candidates);
-            const added = [...flagged].flatMap(i => {
+            const added = [...flagged].flatMap(([i, actionUntil]) => {
               const item = candidates[i];
-              return item ? [{ id: item.id, subject: item.subject || '(No subject)', folderId: item.folderId }] : [];
+              return item ? [{ id: item.id, subject: item.subject || '(No subject)', folderId: item.folderId, actionUntil }] : [];
             });
             this.finish(store, id, state, inbox.map(message => message.messageId), now, false, possiblyMore || fresh.length > piBatchLimit, candidates.length, added);
           } catch (error) {

@@ -2,6 +2,7 @@ export interface UrgencyItem {
   id: string;
   subject: string;
   folderId?: string;
+  actionUntil?: number;
 }
 
 export interface UrgencyAccount {

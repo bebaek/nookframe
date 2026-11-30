@@ -28,6 +28,32 @@ test('summaries are opt-in per subscription, persisted, and removable', async ()
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('mail push opts in per browser, drops quiet hours and backlog, and deduplicates across restarts', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'nookframe-mail-push-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const calls: { payload: unknown; ttl?: number }[] = [];
+  const send: typeof webpush.sendNotification = async (_s, payload, options) => {
+    calls.push({ payload: JSON.parse(String(payload)), ttl: options?.TTL }); return {} as Awaited<ReturnType<typeof webpush.sendNotification>>;
+  };
+  const now = Date.parse('2026-12-01T13:00:00Z'); // 7 a.m. Chicago
+  let push = new PushNotifications(dir, 'https://example.test', () => true, send);
+  push.subscribe('opted-in', subscription, true);
+  push.subscribe('other', { ...subscription, endpoint: `${subscription.endpoint}-other` });
+  assert.throws(() => push.setMail('opted-in', true, 'not-a-zone', now - 120_000));
+  push.setMail('opted-in', true, 'America/Chicago', now - 120_000);
+  const quiet = { key: 'quiet', flaggedAt: now - 50_000, actionUntil: now + 30_000 };
+  await push.notifyMail([quiet], () => now - 30_000);
+  assert.deepEqual(calls, []);
+  const fresh = { key: 'urgent', flaggedAt: now, actionUntil: now + 10_000 };
+  await push.notifyMail([quiet, fresh, { ...fresh, key: 'old', flaggedAt: now - 120_000 }, { ...fresh, key: 'expired', actionUntil: now }], () => now);
+  assert.deepEqual(calls, [{ payload: { type: 'urgent-mail' }, ttl: 10 }]);
+  push = new PushNotifications(dir, 'https://example.test', () => true, send);
+  await push.notifyMail([fresh], () => now + 1_000);
+  assert.equal(calls.length, 1);
+  push.remove('opted-in');
+  assert.equal(push.mailEnabled('opted-in'), false);
+});
+
 test('real web-push creates encrypted VAPID requests with persisted application keys', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'nookframe-push-vapid-'));
   const client = createECDH('prime256v1');
