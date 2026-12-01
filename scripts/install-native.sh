@@ -28,6 +28,7 @@ if [[ -e .local/start || -L .local/start ]]; then
 fi
 npm ci --include=dev --ignore-scripts
 npm rebuild node-pty --foreground-scripts
+node scripts/native-dependencies.mjs record
 npm run check
 npm run build
 if [[ "$pi_mode" == existing ]]; then

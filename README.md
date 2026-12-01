@@ -124,8 +124,11 @@ loginctl enable-linger "$USER"
 
 If policy denies this, ask the host administrator. The installer does not change
 linger settings or replace a different existing unit. Existing-Pi installs also
-register the [restart helper](docs/native-restart.md); use `make restart` for
-routine build-and-restart with chat draining. For isolated Pi, use
+register the [restart helper](docs/native-restart.md); use `make restart` from a
+host terminal or `make queue-restart` from Nookframe to build and restart with
+chat draining. To refresh dependencies, use
+`make queue-update-native` from Nookframe or `make update-native` from a host
+terminal. For isolated Pi, use
 `systemctl --user restart nookframe.service` when no tasks are active.
 To stop the service and disable automatic startup without deleting any data,
 run `systemctl --user disable --now nookframe.service` from the host terminal.
