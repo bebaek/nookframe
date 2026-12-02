@@ -3,7 +3,7 @@ import { readFileSync, unlinkSync } from 'node:fs';
 import { MailError, type MailStore } from './store.js';
 import { projectThread, type privateCommand } from './commands.js';
 import { mailPreviewText } from './review-preview.js';
-import { extractUrgencyCandidate, piBatchLimit, type UrgencyCandidate, type UrgencyClassifier, type ReviewVerdict } from './urgency-pi.js';
+import { extractUrgencyCandidate, piBatchLimit, type UrgencyCandidate, type UrgencyClassifier } from './urgency-pi.js';
 import type { ZohoMail } from './zoho.js';
 import type { MailReviewPreview, UrgencyAccount, UrgencyItem, UrgencyReview } from '../shared/mail-urgency.js';
 
@@ -18,7 +18,10 @@ const candidateQuery = (ids: string[]) => `folder:INBOX AND tag:unread AND NOT t
 const short = (text: unknown, max: number) => typeof text === 'string' ? text.slice(0, max).replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim() : '';
 const absent = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT';
 
-type Entry = UrgencyItem & { flaggedAt: number; pushUntil?: number; dismissed?: true };
+type Entry = UrgencyItem & { flaggedAt: number; dismissed?: true };
+type ReviewedMessage = UrgencyItem & { messageKey: string };
+type PendingPush = { itemId: string; messageKey: string; reviewedAt: number };
+const pushWindow = 120_000;
 interface State {
   generation: string;
   seen: string[] | null;
@@ -27,6 +30,7 @@ interface State {
   limited: boolean;
   entries: Entry[];
   reviewed: number | null;
+  pendingPush?: PendingPush[];
   error?: boolean;
 }
 
@@ -107,18 +111,16 @@ export class MailUrgency {
     const accounts = this.accounts().map(({ store, ...account }): UrgencyAccount => {
       const state = this.read(store, account.id, generation);
       return { ...account, checkedAt: state.checkedAt, reviewed: state.reviewed, error: !!state.error, limited: state.limited,
-        items: state.entries.filter(entry => !entry.dismissed && entry.flaggedAt > cutoff).map(({ id, subject, folderId, priority, actionUntil }) => ({
-          id, subject, folderId, ...(priority === 'incident' ? { priority } : actionUntil && actionUntil > this.now() ? { priority, actionUntil } : {}),
-        })) };
+        items: state.entries.filter(entry => !entry.dismissed && entry.flaggedAt > cutoff).map(({ id, subject, folderId }) => ({ id, subject, folderId })) };
     });
     return { enabled: true, accounts };
   }
   notificationCandidates() {
     const generation = this.generation(), now = this.now();
     if (!generation) return [];
-    return this.accounts().flatMap(({ store, provider, id }) => this.read(store, id, generation).entries
-      .flatMap(entry => !entry.dismissed && entry.pushUntil && entry.pushUntil > now
-        ? [{ key: digest(`${provider}:${id}:${entry.id}`), flaggedAt: entry.flaggedAt, actionUntil: entry.pushUntil }] : []));
+    return this.accounts().flatMap(({ store, provider, id }) => (this.read(store, id, generation).pendingPush ?? [])
+      .filter(item => item.reviewedAt > now - pushWindow)
+      .map(item => ({ key: digest(`${provider}:${id}:${item.messageKey}`), reviewedAt: item.reviewedAt })));
   }
   async preview(provider: 'gmail' | 'zoho', id: string, item: string): Promise<MailReviewPreview> {
     const account = this.list().accounts.find(account => account.provider === provider && account.id === id);
@@ -148,29 +150,28 @@ export class MailUrgency {
       const entry = state.entries.find(entry => entry.id === item && entry.flaggedAt > this.now() - retention);
       if (!entry) throw new MailError('URGENCY_ITEM_NOT_FOUND');
       entry.dismissed = true;
+      state.pendingPush = state.pendingPush?.filter(push => push.itemId !== item);
       this.save(account.store, id, state);
     });
   }
   private async runModel(generation: string, candidates: UrgencyCandidate[]) {
-    if (!candidates.length || this.generation() !== generation) return new Map<number, ReviewVerdict>();
+    if (!candidates.length || this.generation() !== generation) return new Set<number>();
     if (!this.classify) throw new MailError('URGENCY_PI_DEFAULT_REQUIRED');
     return this.classify(candidates.map(({ subject, excerpt, date }) => ({ subject, excerpt, date })));
   }
   private finish(store: MailStore, id: string, state: State, ids: string[], now: number, overflow: boolean,
-    limited: boolean, count: number, added: UrgencyItem[]) {
+    limited: boolean, count: number, added: ReviewedMessage[]) {
     const existing = new Map(state.entries.filter(entry => entry.flaggedAt > now - retention).map(entry => [entry.id, entry]));
     const saved = new Map<string, Entry>();
     const flaggedAt = this.now();
-    const priority = (item?: UrgencyItem) => item?.priority === 'incident' || (item?.actionUntil ?? 0) > flaggedAt;
-    for (const item of added) {
-      const previous = saved.get(item.id) ?? existing.get(item.id);
-      // Group Gmail threads without letting a routine reply mask a priority item.
-      if (previous && (previous.dismissed || priority(previous) || !priority(item))) continue;
+    const pendingPush = (state.pendingPush ?? []).filter(item => item.reviewedAt > flaggedAt - pushWindow);
+    for (const { messageKey, ...item } of added) {
+      // Group the list by thread, but track notifications by message so replies can notify.
+      if (!saved.has(item.id)) saved.set(item.id, { ...item, flaggedAt });
       existing.delete(item.id);
-      const pushUntil = state.seen === null ? undefined : item.priority === 'incident' ? flaggedAt + 120_000 : item.actionUntil;
-      saved.set(item.id, { ...item, flaggedAt, pushUntil });
+      if (state.seen !== null) pendingPush.push({ itemId: item.id, messageKey, reviewedAt: flaggedAt });
     }
-    this.save(store, id, { generation: state.generation, seen: ids.map(digest), overflow, limited,
+    this.save(store, id, { generation: state.generation, seen: ids.map(digest), overflow, limited, pendingPush,
       checkedAt: now, reviewed: count, entries: [...saved.values(), ...existing.values()].slice(0, batchLimit) });
   }
   // Called while holding the sync lock, only after successful Gmail sync and indexing.
@@ -185,13 +186,13 @@ export class MailUrgency {
         const fresh = !overflow && !state.overflow ? ids.filter(id => !seen.has(digest(id))) : [];
         const { candidates, skipped } = await this.gmailCandidates(id, fresh.slice(0, batchLimit));
         const flagged = await this.runModel(generation, candidates);
-        const added: UrgencyItem[] = [];
-        for (const [i, verdict] of flagged) {
+        const added: ReviewedMessage[] = [];
+        for (const i of flagged) {
           const item = candidates[i];
           if (!item) continue;
           const threads: unknown = JSON.parse(await this.search(id, 'threads', 1, `id:"${item.id}"`));
           const thread = Array.isArray(threads) ? threads[0] : undefined;
-          if (typeof thread === 'string' && threadId.test(thread)) added.push({ id: thread, subject: item.subject || '(No subject)', ...verdict });
+          if (typeof thread === 'string' && threadId.test(thread)) added.push({ id: thread, subject: item.subject || '(No subject)', messageKey: digest(item.id) });
         }
         this.finish(this.store, id, state, ids, now, overflow, overflow || state.overflow || skipped || fresh.length > batchLimit, candidates.length, added);
       } catch (error) {
@@ -229,9 +230,9 @@ export class MailUrgency {
             });
             const candidates = fresh.slice(0, piBatchLimit);
             const flagged = await this.runModel(generation, candidates);
-            const added = [...flagged].flatMap(([i, verdict]) => {
+            const added = [...flagged].flatMap(i => {
               const item = candidates[i];
-              return item ? [{ id: item.id, subject: item.subject || '(No subject)', folderId: item.folderId, ...verdict }] : [];
+              return item ? [{ id: item.id, subject: item.subject || '(No subject)', folderId: item.folderId, messageKey: digest(item.id) }] : [];
             });
             this.finish(store, id, state, inbox.map(message => message.messageId), now, false, possiblyMore || fresh.length > piBatchLimit, candidates.length, added);
           } catch (error) {

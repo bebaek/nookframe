@@ -30,13 +30,13 @@ async function fixture(userAgent = 'Mozilla/5.0 (X11; Linux x86_64; rv:155.0) Ge
   return { emit, client, calls, notifications, clients: scope.clients };
 }
 
-test('urgent mail push is generic and opens the review without touching chat tabs', async () => {
+test('Inbox Review push is generic and opens the review without touching chat tabs', async () => {
   const f = await fixture();
-  await f.emit('push', { data: { json: () => ({ type: 'urgent-mail', subject: 'Private subject', summary: 'Private summary' }) } });
+  await f.emit('push', { data: { json: () => ({ type: 'inbox-review', subject: 'Private subject', summary: 'Private summary' }) } });
   const [alert] = f.notifications;
-  assert.equal(alert.title, 'Urgent mail to review');
+  assert.equal(alert.title, 'New mail in Inbox Review');
   assert.equal(alert.body, 'Open Nookframe to review.');
-  assert.equal(alert.data.urgentMail, true);
+  assert.equal(alert.data.inboxReview, true);
   assert.doesNotMatch(JSON.stringify(alert), /Private/);
   await f.emit('notificationclick', { notification: alert });
   assert.deepEqual(f.calls, ['/#mail-urgency']);

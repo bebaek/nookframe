@@ -18,7 +18,7 @@ export function validateSubscription(value: unknown): PushSubscription {
 
 type MailPreference = { since: number; timezone: string; attempted: Record<string, number> };
 type Saved = { keys: { publicKey: string; privateKey: string }; subscriptions: Record<string, PushSubscription>; summaries?: Record<string, boolean>; mail?: Record<string, MailPreference> };
-export interface MailPushCandidate { key: string; flaggedAt: number; actionUntil: number }
+export interface MailPushCandidate { key: string; reviewedAt: number }
 const quietHours = (now: number, timezone: string) => {
   const hour = Number(new Intl.DateTimeFormat('en', { timeZone: timezone, hour: 'numeric', hourCycle: 'h23' }).format(now));
   return hour >= 22 || hour < 7;
@@ -101,22 +101,22 @@ export class PushNotifications {
     this.save();
   }
   async notifyMail(candidates: MailPushCandidate[], clock = Date.now) {
-    const fresh = (item: MailPushCandidate, now: number) => item.actionUntil >= now + 1_000 && item.flaggedAt <= now && item.flaggedAt > now - 120_000;
+    const fresh = (item: MailPushCandidate, now: number) => item.reviewedAt <= now && item.reviewedAt >= now - 119_000;
     for (const [id, subscription] of Object.entries(this.saved.subscriptions)) {
       const pref = this.saved.mail?.[id], now = clock();
       if (!pref || !this.valid(id) || this.saved.subscriptions[id] !== subscription) continue;
-      const batch = candidates.filter(item => item.flaggedAt > pref.since && fresh(item, now) && !pref.attempted[item.key]);
+      const batch = candidates.filter(item => item.reviewedAt > pref.since && fresh(item, now) && !pref.attempted[item.key]);
       if (!batch.length) continue;
       // Persist before dispatch. Quiet-hour events are dropped, not queued.
       // Keep deduplication even if the push service accepts but the response is lost.
       pref.attempted = Object.fromEntries(Object.entries(pref.attempted).filter(([, at]) => at > now - 86_400_000));
       for (const item of batch) pref.attempted[item.key] = now;
       this.save();
-      const expires = Math.min(...batch.map(item => item.actionUntil));
+      const expires = Math.max(...batch.map(item => item.reviewedAt)) + 120_000;
       const ttl = Math.min(120, Math.floor((expires - clock()) / 1000));
-      if (ttl < 1 || quietHours(now, pref.timezone) || batch.every(item => quietHours(item.flaggedAt, pref.timezone))) continue;
+      if (ttl < 1 || quietHours(now, pref.timezone) || batch.every(item => quietHours(item.reviewedAt, pref.timezone))) continue;
       try {
-        await this.send(subscription, JSON.stringify({ type: 'urgent-mail' }), {
+        await this.send(subscription, JSON.stringify({ type: 'inbox-review' }), {
           vapidDetails: { subject: this.subject, ...this.saved.keys }, TTL: ttl, timeout: 10000,
         });
       } catch (error) {

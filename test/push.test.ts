@@ -41,12 +41,12 @@ test('mail push opts in per browser, drops quiet hours and backlog, and deduplic
   push.subscribe('other', { ...subscription, endpoint: `${subscription.endpoint}-other` });
   assert.throws(() => push.setMail('opted-in', true, 'not-a-zone', now - 120_000));
   push.setMail('opted-in', true, 'America/Chicago', now - 120_000);
-  const quiet = { key: 'quiet', flaggedAt: now - 50_000, actionUntil: now + 30_000 };
+  const quiet = { key: 'quiet', reviewedAt: now - 50_000 };
   await push.notifyMail([quiet], () => now - 30_000);
   assert.deepEqual(calls, []);
-  const fresh = { key: 'urgent', flaggedAt: now, actionUntil: now + 10_000 };
-  await push.notifyMail([quiet, fresh, { ...fresh, key: 'old', flaggedAt: now - 120_000 }, { ...fresh, key: 'expired', actionUntil: now }], () => now);
-  assert.deepEqual(calls, [{ payload: { type: 'urgent-mail' }, ttl: 10 }]);
+  const fresh = { key: 'new-mail', reviewedAt: now };
+  await push.notifyMail([quiet, fresh, { ...fresh, key: 'old', reviewedAt: now - 120_000 }, { ...fresh, key: 'future', reviewedAt: now + 1 }], () => now);
+  assert.deepEqual(calls, [{ payload: { type: 'inbox-review' }, ttl: 120 }]);
   push = new PushNotifications(dir, 'https://example.test', () => true, send);
   await push.notifyMail([fresh], () => now + 1_000);
   assert.equal(calls.length, 1);

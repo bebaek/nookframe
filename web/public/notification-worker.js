@@ -21,9 +21,9 @@ self.addEventListener('push', event => {
   // Response summaries are included only for subscriptions that opted in.
   let payload;
   try { payload = event.data?.json(); } catch { /* Older/malformed pushes open home. */ }
-  if (payload?.type === 'urgent-mail') {
-    event.waitUntil(self.registration.showNotification('Urgent mail to review', {
-      body: 'Open Nookframe to review.', tag: 'nookframe:urgent-mail', data: { urgentMail: true },
+  if (payload?.type === 'inbox-review' || payload?.type === 'urgent-mail') {
+    event.waitUntil(self.registration.showNotification('New mail in Inbox Review', {
+      body: 'Open Nookframe to review.', tag: 'nookframe:inbox-review', data: { inboxReview: true },
     }));
     return;
   }
@@ -56,7 +56,7 @@ self.addEventListener('message', event => {
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  if (event.notification.data?.urgentMail === true) {
+  if (event.notification.data?.inboxReview === true || event.notification.data?.urgentMail === true) {
     event.waitUntil(self.clients.openWindow('/#mail-urgency'));
     return;
   }

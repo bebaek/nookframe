@@ -82,7 +82,7 @@ export function MailUrgencyReview({ pushEnabled }: { pushEnabled: boolean }) {
       } : { method: 'DELETE' });
       if (!response.ok) throw new Error();
       setPush({ available: true, enabled });
-    } catch { setProblem('Could not update urgent mail notifications.'); }
+    } catch { setProblem('Could not update Inbox Review notifications.'); }
     finally { setBusy(false); }
   }
 
@@ -93,8 +93,8 @@ export function MailUrgencyReview({ pushEnabled }: { pushEnabled: boolean }) {
     <p id="mail-urgency-privacy" className="notification-help">Shows non-promotional mail, including messages without deadlines. Uses Pi’s default provider and model; sends subjects, dates, and short plain-text excerpts. Spam and Trash folders are excluded. No mailbox changes.</p>
     <label><input type="checkbox" checked={!!push?.enabled && pushEnabled} aria-describedby="mail-push-help"
       disabled={busy || !pushEnabled || !push?.available || (!review?.enabled && !push.enabled)}
-      onChange={event => void togglePush(event.currentTarget.checked)} /> Notify me about urgent mail</label>
-    <p id="mail-push-help" className="notification-help">Requires background browser notifications. Alerts show no mail details and are skipped from 10 p.m. to 7 a.m. in this device’s timezone at opt-in.</p>
+      onChange={event => void togglePush(event.currentTarget.checked)} /> Notify me about new mail in Inbox Review</label>
+    <p id="mail-push-help" className="notification-help">Requires background browser notifications. Alerts cover new messages included in Inbox Review, show no mail details, and are skipped from 10 p.m. to 7 a.m. in this device’s timezone at opt-in.</p>
     {problem && <p role="alert">{problem}</p>}
     <button type="button" className="secondary" disabled={busy} onClick={() => void update()}>{busy ? 'Loading…' : 'Refresh review'}</button>
     {review?.enabled && (review.accounts.length === 0 ? (busy ? null : <p>No mail accounts to review.</p>) : review.accounts.map(account =>
@@ -108,8 +108,6 @@ export function MailUrgencyReview({ pushEnabled }: { pushEnabled: boolean }) {
         {!account.items.length && <p>No messages to review.</p>}
         <ul>{account.items.map(item => <li key={item.id}>
           <strong>{item.subject}</strong>
-          {item.priority === 'incident' && <p>Possible active incident. Check the source for current status.</p>}
-          {item.actionUntil && <p>Possible deadline: {new Date(item.actionUntil).toLocaleString()}. Verify before acting.</p>}
           <MessagePreview path={`${account.provider}/${account.id}/${item.id}`} command={account.provider === 'gmail'
             ? `mailctl read ${account.id}:${item.id}` : `mailctl zoho read ${account.id} ${item.folderId} ${item.id}`} />
           <button type="button" className="secondary" disabled={busy} onClick={() => void update(`${account.provider}/${account.id}/${item.id}/dismiss`)}>Dismiss</button>
