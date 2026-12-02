@@ -10,9 +10,9 @@ import { classifyFailure, diagnosticErrorCode, type Diagnostic } from './diagnos
 import { MailUrgency } from './urgency.js';
 import { createPiUrgencyClassifier } from './urgency-pi.js';
 
-async function reviewUrgency(store: MailStore, id: string, run: typeof privateCommand, log: MailLog, stage: 'prepareGmail' | 'check') {
+async function reviewUrgency(store: MailStore, id: string, run: typeof privateCommand, log: MailLog) {
   const classify = createPiUrgencyClassifier(process.env.NOOKFRAME_MAIL_PI_DIR || process.env.PI_CODING_AGENT_DIR);
-  try { await new MailUrgency(store, run, Date.now, classify)[stage](id); }
+  try { await new MailUrgency(store, run, Date.now, classify).check(id); }
   catch (error) {
     if (!(error instanceof MailError && error.code === 'MAIL_BUSY')) log('mail.urgency.failed', { accountId: id }, 'warn');
   }
@@ -71,7 +71,6 @@ export async function syncMail(store: MailStore, name?: string, scheduled = fals
       try {
         const timeout = downloadTimeout(previous);
         const files = prepareConfig(store, account);
-        await reviewUrgency(store, account.alias, run, log, 'prepareGmail');
         // Persist before launching mbsync: even an interrupted/partial download
         // needs local indexing. A held account lock excludes retry workers.
         const previousIndex = store.indexStatus(account.alias);
@@ -122,7 +121,7 @@ export async function syncMail(store: MailStore, name?: string, scheduled = fals
         errorCode: state.error ? safeMailError({ code: state.error }, 'SYNC_FAILED') : undefined,
         nextRetryAt: plan.nextRetryAt, indexNextRetryAt: indexRetryPlan(store.indexStatus(account.alias)).nextRetryAt,
         indexDeferred: !!state.indexDeferred, downloadCompleted: !!state.downloadCompletedAt }, state.status === 'ok' ? 'info' : 'warn');
-      if (state.status === 'ok' && !state.indexDeferred) await reviewUrgency(store, account.alias, run, log, 'check');
+      if (state.status === 'ok' && !state.indexDeferred) await reviewUrgency(store, account.alias, run, log);
       results.push({ account: store.accountLabel(account.alias), ...state });
       });
     } catch (error) {
@@ -171,7 +170,7 @@ export async function indexMail(store: MailStore, name: string, run: typeof priv
       log('mail.job.succeeded', { ...fields, durationMs: Date.now() - started, failures: state.failures,
         nextRetryAt: indexRetryPlan(state).nextRetryAt });
       if (state.completeThrough && (sync?.status === 'ok' || (sync?.status === 'failed' && sync.phase === 'index'))) {
-        await reviewUrgency(store, account.alias, run, log, 'check');
+        await reviewUrgency(store, account.alias, run, log);
       }
       return { account: store.accountLabel(name), index: state, partial: !state.completeThrough };
     });
@@ -220,14 +219,14 @@ export async function searchMail(store: MailStore, options: { account?: string; 
   }
   return { untrustedEmail: true, scope: 'Downloaded IMAP folder archive; remote removals are not mirrored', freshness: accounts.map(a => freshness(store, a.alias)), results: results.sort((a, b) => b.timestamp - a.timestamp).slice(0, limit), errors };
 }
-export function projectThread(tree: unknown) {
+export function projectThread(tree: unknown, matchedOnly = false) {
   const messages: Array<Record<string, unknown>> = [];
   let remaining = 20000, truncated = false;
   function walk(value: any, depth = 0) {
     if (depth > 40) { truncated = true; return; }
     if (Array.isArray(value)) { for (const child of value) walk(child, depth + 1); return; }
     if (!value || typeof value !== 'object') return;
-    if (typeof value.id === 'string' && value.headers && Array.isArray(value.body)) {
+    if ((!matchedOnly || value.match === true) && typeof value.id === 'string' && value.headers && Array.isArray(value.body)) {
       if (messages.length >= 20 || remaining <= 0) { truncated = true; return; }
       const plain: string[] = [], html: string[] = [], attachments: Array<Record<string, unknown>> = [];
       function parts(body: any[], level = 0) {

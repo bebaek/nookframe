@@ -165,19 +165,26 @@ export function createApp(workspace: Workspace | Workspaces, config: { restartPr
     if (req.url === '/api/mail/urgency' || req.url?.startsWith('/api/mail/urgency/')) {
       res.setHeader('Content-Type', 'application/json');
       const listing = req.url === '/api/mail/urgency';
-      const method = listing ? 'GET' : 'POST';
+      const item = /^\/api\/mail\/urgency\/(gmail|zoho)\/([a-z][a-z0-9-]{0,31})\/([a-f0-9]{1,64})\/(dismiss|preview)$/.exec(req.url);
+      const preview = item?.[4] === 'preview';
+      const method = listing || preview ? 'GET' : 'POST';
       if (req.method !== method) { res.writeHead(405, { Allow: method }).end(); return; }
-      if ((!listing || req.headers.origin !== undefined) && !acceptsOrigin(req.headers.origin)) { res.writeHead(403).end(); return; }
-      if (!sessions.identify(req.headers.cookie, cookieName)) { res.writeHead(401).end(); return; }
+      if ((method === 'POST' || req.headers.origin !== undefined) && !acceptsOrigin(req.headers.origin)) { res.writeHead(403).end(); return; }
+      const session = sessions.identify(req.headers.cookie, cookieName);
+      if (!session) { res.writeHead(401).end(); return; }
       if (!config.mailUrgency) { res.writeHead(404).end(); return; }
       try {
         if (listing) { res.end(JSON.stringify(config.mailUrgency.list())); return; }
+        if (preview && item) {
+          const result = await config.mailUrgency.preview(item[1] === 'gmail' ? 'gmail' : 'zoho', item[2], item[3]);
+          if (!sessions.valid(session)) { res.writeHead(401).end(); return; }
+          res.end(JSON.stringify(result)); return;
+        }
         if (req.url === '/api/mail/urgency/enable' || req.url === '/api/mail/urgency/disable') {
           await config.mailUrgency.setEnabled(req.url.endsWith('/enable'));
         } else {
-          const match = /^\/api\/mail\/urgency\/(gmail|zoho)\/([a-z][a-z0-9-]{0,31})\/([a-f0-9]{1,64})\/dismiss$/.exec(req.url);
-          if (!match) { res.writeHead(404).end(); return; }
-          await config.mailUrgency.dismiss(match[1] === 'gmail' ? 'gmail' : 'zoho', match[2], match[3]);
+          if (!item) { res.writeHead(404).end(); return; }
+          await config.mailUrgency.dismiss(item[1] === 'gmail' ? 'gmail' : 'zoho', item[2], item[3]);
         }
         res.writeHead(204).end();
       } catch (error) {
@@ -211,6 +218,29 @@ export function createApp(workspace: Workspace | Workspaces, config: { restartPr
         if (!sessions.identify(req.headers.cookie, cookieName)) { res.writeHead(401).end(); return; }
         res.end(JSON.stringify({ threads: matches.slice(0, 50), truncated: matches.length > 50 }));
       } catch { res.writeHead(503).end(JSON.stringify({ error: 'Thread search unavailable' })); }
+      return;
+    }
+    if (req.url === '/api/push/mail') {
+      res.setHeader('Content-Type', 'application/json');
+      const id = sessions.identify(req.headers.cookie, cookieName);
+      if (!id) { res.writeHead(401).end(); return; }
+      if (req.method === 'GET') {
+        if (req.headers.origin !== undefined && !acceptsOrigin(req.headers.origin)) { res.writeHead(403).end(); return; }
+        res.end(JSON.stringify({ available: !!push?.has(id), enabled: !!push?.mailEnabled(id) })); return;
+      }
+      if (!acceptsOrigin(req.headers.origin)) { res.writeHead(403).end(); return; }
+      if (!push || !config.mailUrgency) { res.writeHead(503).end(); return; }
+      try {
+        if (req.method === 'DELETE') push.setMail(id, false, undefined);
+        else if (req.method === 'POST') {
+          if (req.headers['content-type']?.split(';')[0] !== 'application/json') { res.writeHead(415).end(); return; }
+          let body = '';
+          for await (const chunk of req) { body += chunk.toString(); if (Buffer.byteLength(body) > 512) throw new Error(); }
+          if (!sessions.valid(id)) { res.writeHead(401).end(); return; }
+          push.setMail(id, true, JSON.parse(body).timezone);
+        } else { res.writeHead(405, { Allow: 'GET, POST, DELETE' }).end(); return; }
+        res.writeHead(204).end();
+      } catch { res.writeHead(400).end(); }
       return;
     }
     if (req.url === '/api/push') {
@@ -705,6 +735,9 @@ export function createApp(workspace: Workspace | Workspaces, config: { restartPr
     });
   });
   return {
+    notifyUrgentMail: async () => {
+      if (push?.hasMailRecipients && config.mailUrgency) await push.notifyMail(config.mailUrgency.notificationCandidates());
+    },
     notifyJob: async (threadId: string) => { await push?.notify(undefined, [threadId]); },
     server,
     async close() {

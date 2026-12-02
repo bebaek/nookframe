@@ -403,6 +403,22 @@ function App() {
     } else if (state.threadId !== attentionTarget) command('switch_thread', undefined, attentionTarget);
   }, [attentionTarget, connected, pending, uploading, state]);
 
+  useEffect(() => {
+    if (!signedIn || checkingAuth) return;
+    const openMailReview = () => {
+      if (location.hash !== '#mail-urgency') return;
+      document.getElementById('workspace-controls')?.showPopover();
+      const review = document.getElementById('mail-urgency');
+      if (review instanceof HTMLDetailsElement) {
+        review.open = true;
+        review.scrollIntoView({ block: 'nearest' });
+      }
+    };
+    openMailReview();
+    window.addEventListener('hashchange', openMailReview);
+    return () => window.removeEventListener('hashchange', openMailReview);
+  }, [signedIn, checkingAuth]);
+
   return <div className={`app${reading.hidden ? ' mobile-reading' : ''}`}>
     <header><h1><span>Nookframe</span></h1>
       {signedIn && <nav className="tabs" role="tablist" aria-label="Workspace views">
@@ -429,7 +445,7 @@ function App() {
         {attention.available ? <details className="notification-help"><summary>About delivery</summary><p>Background push works even with the page closed. Delivery requires internet and browser background access. If push is unavailable, keep this page open and connected.</p></details> : <p className="notification-help">Browser notifications are unavailable here.</p>}
         {attention.status && <p role="status">{attention.status}</p>}
       </section>
-      <MailUrgencyReview />
+      <MailUrgencyReview pushEnabled={attention.enabled} />
       {state && <section className="thread-picker">
         <ThreadSearch threads={state.threads} disabled={!connected || pending || uploading || state.threadChanging} select={id => command('switch_thread', undefined, id)} />
         <ThreadSelect threads={state.threads} selected={state.threadId} unread={unread}

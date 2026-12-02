@@ -128,6 +128,13 @@ const app = createApp(workspace, {
     PATH: `${join(root, 'node_modules/.bin')}:${process.env.PATH ?? '/usr/bin:/bin'}`,
   }, stateDir),
 });
+let mailPushRunning = false;
+const mailPushTimer = setInterval(() => {
+  if (mailPushRunning) return;
+  mailPushRunning = true;
+  void app.notifyUrgentMail().catch(() => mailLog('mail.urgency.failed', {}, 'warn')).finally(() => { mailPushRunning = false; });
+}, 15_000);
+mailPushTimer.unref();
 await jobRunner?.start();
 app.server.listen(port, host, () => {
   if (localAccess) console.warn('Local tokenless access enabled: local users and forwarded connections have shell-equivalent access. Do not proxy or tunnel this listener.');
@@ -138,6 +145,7 @@ async function shutdown() {
   if (closing) return;
   closing = true;
   clearInterval(zohoReviewTimer);
+  clearInterval(mailPushTimer);
   const deadline = setTimeout(() => process.exit(1), 15000);
   try { modelOperations.close(); await app.close(); await mailScheduler.close(); await jobRunner?.close(); await workspace.close(); }
   finally { clearTimeout(deadline); process.exit(0); }

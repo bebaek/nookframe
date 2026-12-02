@@ -135,7 +135,9 @@ test('mail urgency review is private and mutations require an allowed origin', a
   const address = app.server.address(); assert.ok(address && typeof address !== 'string');
   const base = `http://127.0.0.1:${address.port}`, url = `${base}/api/mail/urgency`;
   try {
+    const preview = `${url}/gmail/fixture/0000000000000000/preview`;
     assert.equal((await fetch(url)).status, 401);
+    assert.equal((await fetch(preview)).status, 401);
     assert.equal((await fetch(`${url}/enable`, { method: 'POST', headers: { Origin: origin } })).status, 401);
     const login = await fetch(`${base}/auth/login`, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
     const Cookie = login.headers.get('set-cookie')!.split(';')[0];
@@ -152,6 +154,10 @@ test('mail urgency review is private and mutations require an allowed origin', a
     const enabled = await (await fetch(url, { headers })).json();
     assert.equal(enabled.enabled, true);
     assert.deepEqual(enabled.accounts.map(({ alias }: { alias: string }) => alias), ['fixture']);
+    assert.equal((await fetch(preview, { headers: { Cookie, Origin: 'https://foreign.example' } })).status, 403);
+    const missing = await fetch(preview, { headers });
+    assert.equal(missing.status, 404);
+    assert.equal(missing.headers.get('cache-control'), 'no-store');
     assert.equal((await fetch(`${url}/disable`, { method: 'POST', headers })).status, 204);
   } finally { await app.close(); await workspace.close(); rmSync(dir, { recursive: true, force: true }); }
 });

@@ -21,6 +21,12 @@ self.addEventListener('push', event => {
   // Response summaries are included only for subscriptions that opted in.
   let payload;
   try { payload = event.data?.json(); } catch { /* Older/malformed pushes open home. */ }
+  if (payload?.type === 'urgent-mail') {
+    event.waitUntil(self.registration.showNotification('Urgent mail to review', {
+      body: 'Open Nookframe to review.', tag: 'nookframe:urgent-mail', data: { urgentMail: true },
+    }));
+    return;
+  }
   const threadId = payload?.type === 'attention' && validThreadId(payload.threadId) ? payload.threadId : undefined;
   event.waitUntil(self.registration.showNotification('Nookframe needs your attention', {
     body: (payload?.type === 'attention' && summaryBody(payload.summary)) || 'An agent run has ended. Open Nookframe to review the result.',
@@ -50,6 +56,10 @@ self.addEventListener('message', event => {
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();
+  if (event.notification.data?.urgentMail === true) {
+    event.waitUntil(self.clients.openWindow('/#mail-urgency'));
+    return;
+  }
   if (event.notification.data?.push === true) {
     const threadId = event.notification.data.threadId;
     const target = validThreadId(threadId) ? `/#thread=${encodeURIComponent(threadId)}` : '/';

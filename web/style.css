@@ -108,7 +108,10 @@ header:has(.tabs) > .badge { margin-left: 0; }
 .mail-urgency .notification-help { color: #9aabbe; font-size: 12px; line-height: 1.5; }
 .mail-urgency ul { padding: 0; list-style: none; }
 .mail-urgency li { padding: 12px 0; border-top: 1px solid #29333f; overflow-wrap: anywhere; }
-.mail-urgency li details { margin-bottom: 8px; }
+.mail-urgency li > button { margin: 6px 8px 0 0; }
+.mail-review-preview { margin: 8px 0; padding: 12px; border: 1px solid #29333f; border-radius: 8px; }
+.mail-review-preview article + article { margin-top: 12px; padding-top: 12px; border-top: 1px solid #29333f; }
+.mail-review-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .client-context-settings { display: flex; flex-direction: column; gap: 10px; padding-block: 16px; border-top: 1px solid #29333f; }
 .client-context-settings h3 { margin: 0; font-size: 15px; }
 .client-context-settings input[type="checkbox"] { width: auto; margin-right: 6px; }

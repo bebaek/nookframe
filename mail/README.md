@@ -691,12 +691,14 @@ flow. Subprocess/provider diagnostics are intentionally suppressed, not dumped i
 chat or container logs. A killed sync may retain a `syncing` status and a short-lived
 stale lock until the next run; inspect timestamps, never blindly remove active locks.
 
-## Mail urgency review
+## Inbox Review
 
-Open **Workspace controls → Mail urgency review** and check **Review all mail
-accounts**. This workspace-wide setting is off by default, including on upgrades
-from the local subject-only review. It covers connected accounts, including ones
-added later. Existing Inbox mail establishes a baseline and isn't backfilled.
+Open **Workspace controls → Inbox Review** and check **Review unread Inbox mail
+across all accounts**. This workspace-wide setting is off by default and covers
+connected accounts, including ones added later. The first successful check after
+opt-in or upgrade reviews up to 12 recent unread Inbox messages (from the last
+24 hours) per account without sending push notifications. Later checks review
+newly seen unread Inbox mail. Archive, Spam, and Trash are not reviewed.
 
 - **Gmail:** checks after successful sync and indexing, including manual syncs
   and retries of deferred indexes. This does not enable paused Gmail downloads.
@@ -706,14 +708,25 @@ added later. Existing Inbox mail establishes a baseline and isn't backfilled.
 Each check sends up to 12 selected messages' subjects, dates, and short plain-text
 excerpts to the default provider and model in Nookframe’s Pi profile. Changes to
 that default take effect automatically. Review has no agent tools or conversation
-history and does not send HTML or attachments, open links, change mail, or send
-notifications. Gmail flags are grouped by thread after classification; Zoho
-flags are per message.
+history, does not send HTML or attachments, and does not open links or change
+mail. It hides clear spam, phishing, and promotions from the review; uncertain
+mail stays visible. Routine mail does not need a deadline to appear. Results age
+out after seven days or when displaced by newer results (50 per account).
+Gmail results are grouped by thread; Zoho results are per message.
+
+To get push alerts, enable background browser notifications and then check
+**Notify me about urgent mail** in the review panel on each device. Only newly
+reviewed active incidents or consequential deadlines within 24 hours can notify.
+Alerts are deduplicated per device, and alerts during
+10 p.m.–7 a.m. in the timezone captured at opt-in are dropped, not queued.
+The alert contains no mail details and opens the review when tapped.
 
 The review shows when each account last succeeded, how many messages were checked,
-and whether checks failed or were limited. **Not urgent** hides a flag without
-marking the message read. Disabling stops future checks and hides old results;
-re-enabling starts with a fresh baseline.
+and whether checks failed or were limited. **Read message** opens a text-only
+preview without marking mail read or loading remote images. **Copy command**
+copies the equivalent `mailctl` command. **Dismiss** hides the review result
+without changing the mailbox. Disabling stops future checks and hides old results;
+re-enabling starts with a fresh, quiet first check.
 
 ## Independent local-index retries
 

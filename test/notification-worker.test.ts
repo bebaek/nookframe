@@ -30,6 +30,18 @@ async function fixture(userAgent = 'Mozilla/5.0 (X11; Linux x86_64; rv:155.0) Ge
   return { emit, client, calls, notifications, clients: scope.clients };
 }
 
+test('urgent mail push is generic and opens the review without touching chat tabs', async () => {
+  const f = await fixture();
+  await f.emit('push', { data: { json: () => ({ type: 'urgent-mail', subject: 'Private subject', summary: 'Private summary' }) } });
+  const [alert] = f.notifications;
+  assert.equal(alert.title, 'Urgent mail to review');
+  assert.equal(alert.body, 'Open Nookframe to review.');
+  assert.equal(alert.data.urgentMail, true);
+  assert.doesNotMatch(JSON.stringify(alert), /Private/);
+  await f.emit('notificationclick', { notification: alert });
+  assert.deepEqual(f.calls, ['/#mail-urgency']);
+});
+
 test('Firefox Android opens the exact push URL without attempting tab reuse', async () => {
   for (const ua of [
     'Mozilla/5.0 (Android 15; Mobile; rv:155.0) Gecko/155.0 Firefox/155.0',
