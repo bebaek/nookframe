@@ -165,19 +165,26 @@ export function createApp(workspace: Workspace | Workspaces, config: { restartPr
     if (req.url === '/api/mail/urgency' || req.url?.startsWith('/api/mail/urgency/')) {
       res.setHeader('Content-Type', 'application/json');
       const listing = req.url === '/api/mail/urgency';
-      const method = listing ? 'GET' : 'POST';
+      const item = /^\/api\/mail\/urgency\/(gmail|zoho)\/([a-z][a-z0-9-]{0,31})\/([a-f0-9]{1,64})\/(dismiss|preview)$/.exec(req.url);
+      const preview = item?.[4] === 'preview';
+      const method = listing || preview ? 'GET' : 'POST';
       if (req.method !== method) { res.writeHead(405, { Allow: method }).end(); return; }
-      if ((!listing || req.headers.origin !== undefined) && !acceptsOrigin(req.headers.origin)) { res.writeHead(403).end(); return; }
-      if (!sessions.identify(req.headers.cookie, cookieName)) { res.writeHead(401).end(); return; }
+      if ((method === 'POST' || req.headers.origin !== undefined) && !acceptsOrigin(req.headers.origin)) { res.writeHead(403).end(); return; }
+      const session = sessions.identify(req.headers.cookie, cookieName);
+      if (!session) { res.writeHead(401).end(); return; }
       if (!config.mailUrgency) { res.writeHead(404).end(); return; }
       try {
         if (listing) { res.end(JSON.stringify(config.mailUrgency.list())); return; }
+        if (preview && item) {
+          const result = await config.mailUrgency.preview(item[1] === 'gmail' ? 'gmail' : 'zoho', item[2], item[3]);
+          if (!sessions.valid(session)) { res.writeHead(401).end(); return; }
+          res.end(JSON.stringify(result)); return;
+        }
         if (req.url === '/api/mail/urgency/enable' || req.url === '/api/mail/urgency/disable') {
           await config.mailUrgency.setEnabled(req.url.endsWith('/enable'));
         } else {
-          const match = /^\/api\/mail\/urgency\/(gmail|zoho)\/([a-z][a-z0-9-]{0,31})\/([a-f0-9]{1,64})\/dismiss$/.exec(req.url);
-          if (!match) { res.writeHead(404).end(); return; }
-          await config.mailUrgency.dismiss(match[1] === 'gmail' ? 'gmail' : 'zoho', match[2], match[3]);
+          if (!item) { res.writeHead(404).end(); return; }
+          await config.mailUrgency.dismiss(item[1] === 'gmail' ? 'gmail' : 'zoho', item[2], item[3]);
         }
         res.writeHead(204).end();
       } catch (error) {
