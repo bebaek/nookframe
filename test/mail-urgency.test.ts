@@ -37,14 +37,9 @@ test('Pi model input excludes HTML, attachments, embedded messages and common qu
   assert.deepEqual(extractUrgencyCandidate([[{ id: 'fixture', headers: { Subject: 'Test' }, body }]], 'fixture'),
     { subject: 'Test', excerpt: 'Action today.', date: '' });
   assert.equal(extractUrgencyCandidate({ id: 'another', headers: { Subject: 'Test' }, body }, 'fixture'), undefined);
-  const now = Date.parse('2026-11-30T15:00:00Z'), cutoff = '2026-11-30T16:00:00Z';
-  const input = [cutoff, 'hide', '2026-11-30T14:00:00Z', '2026-12-02T15:00:00Z', 'show', 'unsure', 'incident'];
-  assert.deepEqual([...parseUrgencyVerdicts(JSON.stringify(input), input.length, now)], [
-    [0, { priority: 'deadline', actionUntil: Date.parse(cutoff) }], [2, {}], [3, {}],
-    [4, {}], [5, {}], [6, { priority: 'incident' }],
-  ]);
-  for (const value of ['["urgent"]', '["show",true]', '["show","maybe"]', '["show","2026-11-31T16:00:00Z"]', '```["show","hide"]```']) {
-    assert.throws(() => parseUrgencyVerdicts(value, 2, now), { code: 'URGENCY_PI_INVALID_RESPONSE' });
+  assert.deepEqual([...parseUrgencyVerdicts('["show","hide","unsure"]', 3)], [0, 2]);
+  for (const value of ['["show"]', '["show",true]', '["show","maybe"]', '["show","incident"]', '```["show","hide"]```']) {
+    assert.throws(() => parseUrgencyVerdicts(value, 2), { code: 'URGENCY_PI_INVALID_RESPONSE' });
   }
 });
 
@@ -61,7 +56,7 @@ test('Pi classifier requires a configured default and reloads it for each batch'
   await assert.rejects(classify(messages), { code: 'URGENCY_PI_DEFAULT_REQUIRED' });
 });
 
-test('Gmail backfills recent unread Inbox quietly, then groups new review items and pushes only priority mail', { skip: !existsSync('/usr/bin/notmuch') }, async t => {
+test('Gmail backfills recent unread Inbox quietly, then groups new review items and pushes all included messages', { skip: !existsSync('/usr/bin/notmuch') }, async t => {
   const store = fixture(t), id = 'fixture', now = Date.now();
   const index = () => indexMail(store, id, privateCommand, false, quiet);
   const batches: UrgencyCandidate[][] = [];
@@ -69,12 +64,7 @@ test('Gmail backfills recent unread Inbox quietly, then groups new review items 
   const review = new MailUrgency(store, privateCommand, () => now, async candidates => {
     batches.push(candidates);
     if (unavailable) throw new Error('private provider detail');
-    return new Map(candidates.flatMap((item, i) => {
-      if (item.subject === 'Sale') return [];
-      if (item.subject === 'Backup overdue') return [[i, { priority: 'incident' }] as const];
-      if (item.excerpt.includes('urgent details')) return [[i, { priority: 'deadline', actionUntil: now + 60_000 }] as const];
-      return [[i, {}] as const];
-    }));
+    return new Set(candidates.flatMap((item, i) => item.subject === 'Sale' ? [] : [i]));
   });
   function deliver(name: string, subject: string, body: string, ago: number, parent = '', read = false, folder = 'INBOX') {
     const directory = store.path('maildir', id, folder, read ? 'cur' : 'new');
@@ -118,21 +108,22 @@ test('Gmail backfills recent unread Inbox quietly, then groups new review items 
   assert.equal(account.reviewed, 5);
   assert.deepEqual(batches[2].map(x => x.subject), ['Monthly bill', 'Backup overdue', 'Sale', 'Thanks for the update', 'Regarding your interview']);
   assert.ok(batches[2].every(x => Object.keys(x).sort().join(',') === 'date,excerpt,subject'));
-  assert.deepEqual(account.items.map(item => item.subject), ['Monthly bill', 'Backup overdue', 'Regarding your interview', 'Old notice', 'Earlier schedule change']);
+  assert.deepEqual(account.items.map(item => item.subject), ['Monthly bill', 'Backup overdue', 'Thanks for the update', 'Old notice', 'Earlier schedule change']);
   const bill = account.items.find(item => item.subject === 'Monthly bill')!;
   const preview = await review.preview('gmail', id, bill.id);
   assert.equal(preview.messages[0].text.trim(), 'No action required.');
-  assert.equal((await review.preview('gmail', id, account.items.find(item => item.subject === 'Regarding your interview')!.id)).messages.length, 2);
+  assert.equal((await review.preview('gmail', id, account.items.find(item => item.subject === 'Thanks for the update')!.id)).messages.length, 2);
   await assert.rejects(review.preview('gmail', id, '0000000000000000'), { code: 'URGENCY_ITEM_NOT_FOUND' });
   const notifications = review.notificationCandidates();
-  assert.equal(notifications.length, 2);
-  assert.deepEqual(Object.keys(notifications[0]), ['key', 'flaggedAt', 'actionUntil']);
+  assert.equal(notifications.length, 4);
+  assert.equal(new Set(notifications.map(item => item.key)).size, 4, 'two messages in one thread each qualify');
+  assert.deepEqual(Object.keys(notifications[0]), ['key', 'reviewedAt']);
   const later = new MailUrgency(store, privateCommand, () => now + 120_000);
   assert.deepEqual(later.notificationCandidates(), []);
   assert.equal(later.list().accounts[0].items.length, 5);
-  assert.equal(later.list().accounts[0].items.find(item => item.subject === 'Regarding your interview')?.actionUntil, undefined);
   await review.dismiss('gmail', account.id, bill.id);
   await assert.rejects(review.preview('gmail', id, bill.id), { code: 'URGENCY_ITEM_NOT_FOUND' });
+  assert.equal(review.notificationCandidates().length, 3);
   await check();
   assert.equal(review.list().accounts[0].items.length, 4);
   assert.equal(review.list().accounts[0].reviewed, 0);
@@ -166,7 +157,7 @@ test('Zoho backfills unread Inbox quietly and then submits only newly seen Inbox
     return { untrusted: true, source: 'live_zoho', account: 'work', localAccountId: 'work', start: 1, limit: 50, possiblyMore: false, nextStart: null, messages };
   };
   const batches: UrgencyCandidate[][] = [];
-  const review = new MailUrgency(store, privateCommand, () => now, async input => { batches.push(input); return new Map([[0, { priority: 'deadline', actionUntil: now + 60_000 }]]); }, zoho);
+  const review = new MailUrgency(store, privateCommand, () => now, async input => { batches.push(input); return new Set([0]); }, zoho);
   const fail = () => assert.fail('Zoho review failed');
   await review.pollZoho(fail);
   assert.equal(folderCalls, 0);
@@ -179,7 +170,8 @@ test('Zoho backfills unread Inbox quietly and then submits only newly seen Inbox
   assert.deepEqual(batches[1], [{ subject: fresh.subject, excerpt: fresh.summary, date: new Date(now).toISOString() }]);
   const account = review.list().accounts.find(account => account.provider === 'zoho')!;
   assert.deepEqual(account.items.map(item => item.id), ['101', '100']);
-  assert.deepEqual(account.items[0], { id: '101', folderId: '12', subject: fresh.subject, priority: 'deadline', actionUntil: now + 60_000 });
+  assert.deepEqual(account.items[0], { id: '101', folderId: '12', subject: fresh.subject });
+  assert.equal(review.notificationCandidates().length, 1);
   zoho.read = async (name, folderId, messageId) => {
     assert.deepEqual([name, folderId, messageId], ['work', '12', '101']);
     return { untrusted: true, account: name, localAccountId: name, folderId, messageId, format: 'inert_html', content: '<p>Interview in 40 minutes</p>', truncated: false };

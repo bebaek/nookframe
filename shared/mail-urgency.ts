@@ -2,8 +2,6 @@ export interface UrgencyItem {
   id: string;
   subject: string;
   folderId?: string;
-  priority?: 'deadline' | 'incident';
-  actionUntil?: number;
 }
 
 export interface MailReviewPreview {

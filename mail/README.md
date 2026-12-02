@@ -715,9 +715,9 @@ out after seven days or when displaced by newer results (50 per account).
 Gmail results are grouped by thread; Zoho results are per message.
 
 To get push alerts, enable background browser notifications and then check
-**Notify me about urgent mail** in the review panel on each device. Only newly
-reviewed active incidents or consequential deadlines within 24 hours can notify.
-Alerts are deduplicated per device, and alerts during
+**Notify me about new mail in Inbox Review** on each device. All newly included
+messages qualify, including routine mail and new replies in existing threads.
+Existing opt-ins carry over. Alerts are batched and deduplicated per device, and alerts during
 10 p.m.–7 a.m. in the timezone captured at opt-in are dropped, not queued.
 The alert contains no mail details and opens the review when tapped.
 
