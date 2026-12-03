@@ -1,4 +1,4 @@
-"""Install a staged native release, or migrate a stopped checkout service."""
+"""Install a staged native release or migrate a checkout service."""
 import fcntl
 import os
 import shutil
@@ -7,6 +7,8 @@ import shlex
 import subprocess
 from string import Template
 import sys
+import time
+from contextlib import ExitStack
 
 
 root = Path(__file__).resolve().parents[1]
@@ -28,6 +30,38 @@ def switch(destination, release):
     pending = destination.with_name('.current-install')
     pending.symlink_to(release, target_is_directory=True)
     pending.replace(destination)
+
+
+def main_pid():
+    return int(systemctl('show', unit, '-p', 'MainPID', '--value'))
+
+
+def wait_ready(pid, release, markers, *, draining=False):
+    runtime = Path(os.environ['XDG_RUNTIME_DIR']) / 'nookframe-restart'
+    port = os.environ.get('NOOKFRAME_RESTART_PORT', '3000')
+    host = os.environ.get('NOOKFRAME_RESTART_HOST', 'localhost')
+    if not port.isascii() or not port.isdecimal() or not 0 < int(port) < 65536 or host not in ('localhost', '127.0.0.1'):
+        raise RuntimeError('Invalid loopback maintenance host or port.')
+    if pid <= 0 or Path(f'/proc/{pid}/cwd').resolve(strict=True) != release:
+        raise RuntimeError('Service is not running from the expected directory.')
+    runtime.mkdir(mode=0o700, exist_ok=True)
+    marker = runtime / str(pid)
+    marker.touch(exist_ok=False)
+    markers.callback(marker.unlink, missing_ok=True)
+    authority = host if int(port) == 80 else f'{host}:{int(port)}'
+    deadline = time.monotonic() + (600 if draining else 60)
+    while time.monotonic() < deadline and main_pid() == pid:
+        try:
+            status = subprocess.check_output(['curl', '--noproxy', '*', '-fs', '--max-time', '2',
+                                              '-H', f'Host: {authority}', f'http://127.0.0.1:{port}/healthz/restart'], text=True)
+        except subprocess.CalledProcessError:
+            status = ''
+        if status == f'{pid}:idle':
+            return
+        if status == f'{pid}:unconfirmed':
+            raise RuntimeError('Service cannot confirm that an agent exited.')
+        time.sleep(1)
+    raise RuntimeError('Chat drain failed.' if draining else 'Release readiness check failed.')
 
 
 def install():
@@ -53,22 +87,34 @@ def install():
     current = home / 'current'
     legacy = legacy_root / '.local/start'
     home.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with (home / '.maintenance.lock').open('a') as lock:
+    with (home / '.maintenance.lock').open('a') as lock, ExitStack() as markers:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if launcher.exists() or launcher.is_symlink() or current.exists() or current.is_symlink():
             raise SystemExit('Native installation already exists. Use make update-native.')
         props = dict(line.split('=', 1) for line in systemctl(
             'show', unit, '-p', 'LoadState', '-p', 'ActiveState', '-p', 'FragmentPath',
             '-p', 'WorkingDirectory', '-p', 'ExecStart').splitlines())
+        old_pid = 0
         if migrate:
             exec_start = props.get('ExecStart', '')
             direct = exec_start.startswith(f'{{ path={legacy} ; argv[]={legacy} ;')
             wrapper = (props.get('WorkingDirectory') == str(legacy_root)
                        and exec_start.startswith('{ path=/bin/bash ; argv[]=/bin/bash .local/start ;'))
-            if (props.get('LoadState') != 'loaded' or props.get('ActiveState') not in ('inactive', 'failed')
+            if (props.get('LoadState') != 'loaded' or props.get('ActiveState') not in ('active', 'inactive', 'failed')
                     or props.get('FragmentPath') != str(target) or target.is_symlink()
                     or not (direct or wrapper) or not legacy.is_file()):
-                raise SystemExit('Migration requires a stopped user unit and its original checkout with .local/start.')
+                raise SystemExit('Migration requires the checkout user unit and its original .local/start.')
+            if props.get('ActiveState') == 'active':
+                runtime = Path(os.environ['XDG_RUNTIME_DIR'])
+                legacy_lock = markers.enter_context((runtime / 'nookframe-restart.lock').open('a'))
+                fcntl.flock(legacy_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                old_pid = main_pid()
+                if old_pid <= 0:
+                    raise RuntimeError('Service has no running process to drain.')
+            previous_unit = target.read_text()
+            backup = target.with_suffix('.service.checkout-backup')
+            if backup.exists() or backup.is_symlink():
+                raise RuntimeError(f'Existing migration backup left unchanged: {backup}')
             # The old installer quotes this directory with Bash printf %q.
             old_cd = subprocess.check_output(['bash', '-c', 'printf "cd -- %q\\n" "$1"', '_', str(legacy_root)], text=True)
             original = legacy.read_text()
@@ -93,11 +139,19 @@ def install():
         service = Template((root / 'scripts' / unit).read_text()).substitute(
             install_dir=str(home).replace('%', '%%'), service_path=env_path)
         release = Path(subprocess.check_output(['bash', root / 'scripts/stage-native-release.sh',
-                                               root, home / 'releases', npm], env=env, text=True).strip())
+                                               root, home / 'releases', npm,
+                                               os.environ.get('NOOKFRAME_BUILD_REVISION', 'HEAD')], env=env, text=True).strip())
         if migrate:
-            backup = target.with_suffix('.service.checkout-backup')
+            if target.read_text() != previous_unit:
+                raise RuntimeError('Service unit changed during the build; not migrating.')
+            if old_pid:
+                print('Waiting for active chats to drain', flush=True)
+                wait_ready(old_pid, legacy_root, markers, draining=True)
+            if main_pid() != old_pid:
+                raise RuntimeError('Service process changed during migration; not switching.')
+        if migrate:
             with backup.open('x') as output:
-                output.write(target.read_text())
+                output.write(previous_unit)
             launcher.write_text(text)
         else:
             subprocess.run(['bash', root / 'scripts/install-native.sh', *sys.argv[1:]], check=True,
@@ -107,7 +161,11 @@ def install():
         switch(current, release)
         target.parent.mkdir(parents=True, exist_ok=True)
         wrote_unit = False
+        stopped_old = False
         try:
+            if old_pid:
+                systemctl('stop', unit)
+                stopped_old = True
             with target.open('w' if migrate else 'x') as output:
                 wrote_unit = True
                 output.write(service)
@@ -116,8 +174,11 @@ def install():
                 raise RuntimeError('A unit override changed WorkingDirectory; inspect the drop-ins.')
             if 'argv[]=/bin/bash ./start ;' not in systemctl('show', unit, '-p', 'ExecStart', '--value'):
                 raise RuntimeError('A unit override changed ExecStart; inspect the drop-ins.')
-            systemctl('enable', unit)
+            if not migrate:
+                systemctl('enable', unit)
             systemctl('start', unit)
+            if old_pid:
+                wait_ready(main_pid(), release, markers)
         except Exception:
             if wrote_unit:
                 systemctl('stop', unit)
@@ -128,6 +189,10 @@ def install():
                     systemctl('disable', unit)
                     target.unlink()
                 systemctl('daemon-reload')
+            if stopped_old:
+                systemctl('start', unit)
+            if migrate and backup.exists():
+                backup.unlink()
             current.unlink()
             launcher.unlink()
             raise

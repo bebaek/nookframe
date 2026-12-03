@@ -4,7 +4,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 mode=${1:?}
 operation=${2:?}
 case "$operation" in
-  restart|restart-unconfirmed|update-native) ;;
+  restart|restart-unconfirmed|update-native|migrate-native-service) ;;
   *) exit 2 ;;
 esac
 case "$mode" in
@@ -16,6 +16,25 @@ case "$mode" in
   --no-block) ;;
   *) exit 2 ;;
 esac
+if [[ $operation == migrate-native-service ]]; then
+  command -v npm >/dev/null || { echo 'Put Node.js 24+ and npm on PATH first.' >&2; exit 1; }
+  revision=$(git rev-parse --verify HEAD)
+  args=(--migrate)
+  if [[ -n ${LEGACY_CHECKOUT:-} ]]; then args+=("$LEGACY_CHECKOUT"); fi
+  systemd-run --user "$mode" --collect --unit=nookframe-release-migrate.service --working-directory="$(pwd -P)" \
+    --property=Type=oneshot --property=TimeoutStartSec=30min \
+    --setenv="PATH=$PATH" --setenv="NOOKFRAME_BUILD_REVISION=$revision" \
+    --setenv="XDG_CONFIG_HOME=${XDG_CONFIG_HOME:-$HOME/.config}" \
+    --setenv="XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}" \
+    --setenv="XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" \
+    --setenv="NOOKFRAME_RESTART_PORT=${NOOKFRAME_RESTART_PORT:-3000}" \
+    --setenv="NOOKFRAME_RESTART_HOST=${NOOKFRAME_RESTART_HOST:-localhost}" \
+    /usr/bin/env -u NOOKFRAME_TMUX_SOCKET python3 scripts/install-native-service.py "${args[@]}"
+  if [[ $mode == --no-block ]]; then
+    echo 'Migration queued. Follow from a host terminal: journalctl --user -u nookframe-release-migrate.service -f'
+  fi
+  exit 0
+fi
 home=$(systemctl --user show nookframe.service -p WorkingDirectory --value)
 [[ $home == /* && -L $home/current && -f $home/start ]] || {
   echo 'No installed native release. See docs/native-restart.md.' >&2; exit 1;

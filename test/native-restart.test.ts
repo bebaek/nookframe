@@ -35,7 +35,7 @@ test('maintenance targets select the installed service independently of the chec
       env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, INSTALL: dir, CALLS: calls, NOOKFRAME_TMUX_SOCKET: socket },
       encoding: 'utf8', timeout: 5000,
     });
-    for (const operation of ['restart', 'update-native']) {
+    for (const operation of ['restart', 'update-native', 'migrate-native-service']) {
       const denied = run(operation, '/test/socket');
       assert.notEqual(denied.status, 0);
       assert.match(denied.stderr, new RegExp(`queue-${operation}`));
@@ -47,6 +47,11 @@ test('maintenance targets select the installed service independently of the chec
     assert.equal(run('queue-update-native', '/test/socket').status, 0);
     assert.match(readFileSync(calls, 'utf8'), /^--user\n--no-block\n--collect\n--unit=nookframe-release-update.service\n/);
     assert.match(readFileSync(calls, 'utf8'), /\n--update\n[^\n]+\n[a-f0-9]{40,64}\n$/);
+    const migration = run('queue-migrate-native-service', '/test/socket');
+    assert.equal(migration.status, 0, migration.stderr);
+    assert.match(migration.stdout, /Migration queued/);
+    assert.match(readFileSync(calls, 'utf8'), /^--user\n--no-block\n--collect\n--unit=nookframe-release-migrate.service\n/);
+    assert.match(readFileSync(calls, 'utf8'), /\n--setenv=NOOKFRAME_BUILD_REVISION=[a-f0-9]{40,64}\n/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

@@ -1,11 +1,12 @@
 .DEFAULT_GOAL := help
-.PHONY: help install-native install-native-service install-native-tools native-tools-plan restart queue-restart restart-unconfirmed queue-restart-unconfirmed update-native queue-update-native migrate-native-service
+.PHONY: help install-native install-native-service install-native-tools native-tools-plan restart queue-restart restart-unconfirmed queue-restart-unconfirmed update-native queue-update-native migrate-native-service queue-migrate-native-service
 
 help:
 	@printf '%s\n' \
 		'make install-native          Build and create a native launcher (NATIVE_INSTALL_ARGS=...)' \
 		'make install-native-service  Build and enable a standalone Linux user service' \
-		'make migrate-native-service  Migrate a stopped checkout service to standalone releases' \
+		'make migrate-native-service  Migrate a checkout service and wait (host terminal)' \
+		'make queue-migrate-native-service  Queue migration without waiting (including from Nookframe)' \
 		'make install-native-tools    Install useful Linux host packages (may use sudo)' \
 		'make native-tools-plan       Preview the host package command' \
 		'make restart                 Restart and wait for readiness (host terminal)' \
@@ -22,7 +23,10 @@ install-native-service:
 	@python3 scripts/install-native-service.py $(NATIVE_INSTALL_ARGS)
 
 migrate-native-service:
-	@python3 scripts/install-native-service.py --migrate $(if $(LEGACY_CHECKOUT),"$(LEGACY_CHECKOUT)")
+	@bash scripts/run-native-maintenance.sh --wait $@
+
+queue-migrate-native-service:
+	@bash scripts/run-native-maintenance.sh --no-block migrate-native-service
 
 install-native-tools:
 	@bash scripts/install-native-tools.sh

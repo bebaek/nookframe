@@ -30,7 +30,11 @@ test('native service installs separately and migrates without moving legacy data
       writeFileSync(join(scripts, 'stage-native-release.sh'), 'mkdir -p "$2/test"; printf "%s\\n" "$2/test"\n');
       fake('systemctl', `case "$2:\${6:-}" in
         show:--value)
-          if [[ $5 == WorkingDirectory ]]; then echo "$INSTALL"; else echo 'argv[]=/bin/bash ./start ;'; fi ;;
+          case "$5" in
+            WorkingDirectory) echo "$INSTALL" ;;
+            MainPID) echo 0 ;;
+            *) echo 'argv[]=/bin/bash ./start ;' ;;
+          esac ;;
         show:*) if [[ -f $UNIT ]]; then
             printf 'LoadState=loaded\\nActiveState=inactive\\nFragmentPath=%s\\n' "$UNIT"
             if [[ $KIND == direct ]]; then

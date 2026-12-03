@@ -17,13 +17,15 @@ journalctl --user -u 'nookframe-release-*.service' -u nookframe.service -n 60 -f
 
 ## Migrate an existing checkout service
 
-From the original checkout, preserve `.local` and your Pi profile. Wait for chats and Terminal tasks to finish, then run from a **host terminal**:
+Preserve the original checkout's `.local` directory and your Pi profile. Finish active Terminal tasks. From the checkout with the migration code, choose one:
 
 ```sh
-systemctl --user stop nookframe.service
-make migrate-native-service
+make migrate-native-service        # Host terminal: wait for completion
+make queue-migrate-native-service  # Nookframe: queue and finish the chat turn
 ```
 
-When building from a separate worktree, run `make migrate-native-service LEGACY_CHECKOUT=/absolute/path/to/original-checkout` instead. Migration uses the existing `.local/start` settings, keeps the original `.local` data paths, and saves the previous unit as `nookframe.service.checkout-backup` beside the user unit. It expects the generated checkout launcher and a stopped service registered in your user config. If you use custom relative data paths, a custom launcher, or unit drop-ins that replace `ExecStart` or `WorkingDirectory`, review and migrate those settings manually rather than relocating data by guesswork. Do not remove the old checkout's `.local` directory. The old restart helper is no longer used by the Make targets.
+Do not stop a running service first. Migration builds the release before draining chats and switching the unit. A running legacy service must support the restart probe; if it predates the probe, stop it manually after all tasks finish and use the host-terminal command. Follow the job with `journalctl --user -u nookframe-release-migrate.service -f`.
+
+When building from a separate worktree, pass `LEGACY_CHECKOUT=/absolute/path/to/original-checkout` to either target. Migration uses the existing `.local/start` settings, keeps the original `.local` data paths, and saves the previous unit as `nookframe.service.checkout-backup` beside the user unit. It expects the generated checkout launcher and a service registered in your user config. If you use custom relative data paths, a custom launcher, or unit drop-ins that replace `ExecStart` or `WorkingDirectory`, review and migrate those settings manually rather than relocating data by guesswork. Do not remove the old checkout's `.local` directory. The old restart helper is no longer used by the Make targets.
 
 If normal startup fails, inspect the service journal from a host terminal. If migrating, you can stop the service, restore the saved unit, run `systemctl --user daemon-reload`, and start the checkout service again. Do not start both installations against the same data.
