@@ -72,6 +72,19 @@ const run = (row: Record<string, unknown>): CommandRun => ({
   artifactSaved: !!row.artifact_saved, truncated: !!row.truncated, notification: row.notification as CommandRun['notification'],
 });
 const recent = 30_000;
+const day = 86_400_000;
+interface RetentionPolicy { routineDays: number; otherDays: number; routineOutcomes: string[] }
+function retentionPolicy(input: unknown): RetentionPolicy | null {
+  if (input === null) return null;
+  const { routineDays, otherDays, routineOutcomes } = fields(input, ['routineDays', 'otherDays', 'routineOutcomes']);
+  if (!integer(routineDays, 1, 3650) || !integer(otherDays, routineDays, 3650) || !Array.isArray(routineOutcomes) ||
+      routineOutcomes.length > 64 || routineOutcomes.some(v => typeof v !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(v)) ||
+      new Set(routineOutcomes).size !== routineOutcomes.length) throw new CommandJobError('Require 1–3650 retention days, otherDays >= routineDays, and up to 64 unique routine outcome codes');
+  return { routineDays, otherDays, routineOutcomes };
+}
+// Never expire manual idempotency receipts, saved artifacts, or delivery evidence.
+const eligibleForRetention = `scheduled_at IS NOT NULL AND ended_at IS NOT NULL AND artifact_saved=0 AND notification IS NULL
+  AND status IN ('succeeded','failed','timed_out','interrupted','skipped')`;
 
 // Local disk only. The HTTP owner is the only host that opens this database.
 export class CommandStore {
@@ -99,6 +112,9 @@ export class CommandStore {
         if (!this.db.prepare('PRAGMA table_info(runs)').all().some(column => column.name === 'result_outcome')) {
           this.db.exec('ALTER TABLE runs ADD COLUMN result_outcome TEXT');
         }
+        this.db.exec(`CREATE TABLE IF NOT EXISTS run_retention (id INTEGER PRIMARY KEY CHECK (id=1), revision INTEGER NOT NULL, policy TEXT);
+          INSERT OR IGNORE INTO run_retention VALUES (1,0,NULL);
+          CREATE INDEX IF NOT EXISTS run_expiry ON runs(ended_at) WHERE ${eligibleForRetention};`);
       });
     } catch (error) { this.db.close(); throw error; }
   }
@@ -206,6 +222,37 @@ export class CommandStore {
     const row = this.db.prepare('SELECT * FROM runs WHERE id=?').get(id);
     if (!row) throw new CommandJobError('Run not found', 404);
     return run(row);
+  }
+  retention() {
+    const row = this.db.prepare('SELECT revision, policy FROM run_retention WHERE id=1').get()!;
+    return { revision: Number(row.revision), policy: row.policy === null ? null : retentionPolicy(JSON.parse(String(row.policy))) };
+  }
+  setRetention(input: unknown) {
+    const { revision, policy } = fields(input, ['revision', 'policy']);
+    if (!integer(revision, 0)) throw new CommandJobError('Require current retention revision');
+    const config = retentionPolicy(policy);
+    if (!this.db.prepare('UPDATE run_retention SET revision=revision+1, policy=? WHERE id=1 AND revision=?')
+      .run(config ? JSON.stringify(config) : null, revision).changes) throw new CommandJobError('Retention revision conflict', 409);
+    return this.retention();
+  }
+  private retentionFilter(policy: RetentionPolicy, now: number) {
+    const routine = ['status=\'skipped\'', ...(policy.routineOutcomes.length ?
+      [`(status='succeeded' AND result_outcome IN (${policy.routineOutcomes.map(() => '?').join(',')}))`] : [])].join(' OR ');
+    return { where: `${eligibleForRetention} AND ended_at<? AND (ended_at<? OR (${routine}))`,
+      params: [now - policy.routineDays * day, now - policy.otherDays * day, ...policy.routineOutcomes] };
+  }
+  previewRetention(input: unknown, now = Date.now()) {
+    const policy = retentionPolicy(fields(input, ['policy']).policy);
+    if (!policy) return { eligible: 0 };
+    const { where, params } = this.retentionFilter(policy, now);
+    return { eligible: Number(this.db.prepare(`SELECT count(*) AS count FROM runs WHERE ${where}`).get(...params)?.count) };
+  }
+  pruneRetention(now = Date.now()) {
+    const { policy } = this.retention();
+    if (!policy) return 0;
+    const { where, params } = this.retentionFilter(policy, now);
+    return Number(this.db.prepare(`DELETE FROM runs WHERE rowid IN (SELECT rowid FROM runs WHERE ${where} ORDER BY ended_at LIMIT 1000)`)
+      .run(...params).changes);
   }
   runs(jobId?: string) {
     const rows = jobId === undefined ? this.db.prepare('SELECT * FROM runs ORDER BY created_at DESC, rowid DESC LIMIT 100').all() :

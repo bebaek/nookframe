@@ -73,6 +73,50 @@ test('manual requests are idempotent; uncertain work blocks dispatch until verif
   } finally { store.close(); }
 });
 
+test('retention is opt-in, preserves protected receipts, and uses configurable outcome codes', t => {
+  const dir = fixture(t), day = 86400000;
+  let store = new CommandStore(dir);
+  const job = store.create(definition);
+  store.change(job.id, { revision: 1, enabled: true }, 0);
+  const scheduled = (minute: number, result: string, options: { fail?: boolean; artifact?: boolean; notify?: boolean } = {}) => {
+    const at = minute * 60000, run = store.tick(at)!;
+    store.finish(run, options.fail ? 'failed' : 'succeeded', options.fail ? 1 : 0, options.artifact ? 'report' : null, false, !!options.notify, at, { outcome: result });
+    return run.id;
+  };
+  const routine = scheduled(1, 'unchanged');
+  const meaningful = scheduled(2, 'updated');
+  const failed = scheduled(3, 'unchanged', { fail: true });
+  const artifact = scheduled(4, 'unchanged', { artifact: true });
+  const notification = scheduled(5, 'unchanged', { notify: true });
+  const active = store.tick(360000)!;
+  const requestId = randomUUID();
+  const manualJob = store.create(definition);
+  store.manual(manualJob.id, { revision: 1, requestId });
+  store.recover();
+  store.acknowledge(active.id, 420000);
+  store.finish(store.tick(420000)!, 'succeeded', 0, null, false, false, 420000);
+  const config = { routineDays: 1, otherDays: 10, routineOutcomes: ['unchanged'] };
+  assert.equal(store.pruneRetention(2 * day), 0);
+  assert.deepEqual(store.previewRetention({ policy: config }, 2 * day), { eligible: 1 });
+  assert.equal(store.getRun(routine).status, 'succeeded');
+  store.setRetention({ revision: 0, policy: config });
+  assert.throws(() => store.setRetention({ revision: 0, policy: null }), /revision conflict/);
+  store.close(); store = new CommandStore(dir);
+  try {
+    assert.deepEqual(store.retention(), { revision: 1, policy: config });
+    assert.equal(store.pruneRetention(2 * day), 1);
+    assert.throws(() => store.getRun(routine), /not found/);
+    assert.equal(store.getRun(meaningful).status, 'succeeded');
+    assert.equal(store.getRun(failed).status, 'failed');
+    assert.ok(store.pruneRetention(11 * day) >= 2);
+    assert.throws(() => store.getRun(failed), /not found/);
+    assert.equal(store.output(artifact), 'report');
+    assert.equal(store.getRun(notification).notification, 'uncertain');
+    assert.equal(store.manual(manualJob.id, { revision: 1, requestId }).id, requestId);
+    assert.deepEqual(store.setRetention({ revision: 1, policy: null }), { revision: 2, policy: null });
+  } finally { store.close(); }
+});
+
 test('result column migrates existing history and remains readable on reopen', t => {
   const dir = fixture(t);
   let store = new CommandStore(dir);

@@ -144,6 +144,15 @@ test('command job API protects mutations and serves saved output strictly as pri
     const login = await fetch(`${base}/auth/login`, { method: 'POST', headers: { Origin: origin, ...json }, body: JSON.stringify({ token }) });
     const Cookie = login.headers.get('set-cookie')!.split(';')[0];
     assert.equal((await fetch(url, { ...request, headers: { Cookie, ...json } })).status, 403);
+    const retention = `${url}/retention`;
+    assert.equal((await fetch(retention)).status, 401);
+    const policy = { routineDays: 7, otherDays: 90, routineOutcomes: ['not_due'] };
+    assert.deepEqual(await (await fetch(`${retention}/preview`, { method: 'POST', headers: bearer, body: JSON.stringify({ policy }) })).json(), { eligible: 0 });
+    assert.deepEqual(await (await fetch(retention, { headers: bearer })).json(), { revision: 0, policy: null });
+    const writePolicy = { method: 'PATCH', body: JSON.stringify({ revision: 0, policy }) };
+    assert.equal((await fetch(retention, { ...writePolicy, headers: { Cookie, ...json } })).status, 403);
+    assert.deepEqual(await (await fetch(retention, { ...writePolicy, headers: bearer })).json(), { revision: 1, policy });
+    assert.equal((await fetch(retention, { ...writePolicy, headers: bearer })).status, 409);
     const created = await fetch(url, { ...request, headers: bearer });
     assert.equal(created.status, 201);
     const job = await created.json(); assert.equal(job.enabled, false);

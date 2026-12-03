@@ -52,13 +52,35 @@ with the same ID return the original run. Use `show JOB_ID` for the current revi
 Pausing skips queued runs and lets an active run finish. Replace definitions with
 `edit JOB_ID --revision N --file FILE` while paused; `delete JOB_ID --revision N`
 requires pause and drain and leaves history intact. Run listings show the latest
-100 records; `run-show` retrieves any known run ID. There is no automatic pruning.
+100 records; `run-show` retrieves a retained run by ID.
 
 The API root is `/api/jobs/commands`: `GET` lists definitions and `POST` creates
 one. `GET /:id` reads a job, `PATCH /:id` accepts `{revision, enabled, definition?}`,
 `DELETE /:id` accepts `{revision}`, and `POST /:id/run` accepts `{revision, requestId}`.
 Read history with `GET /runs`, `GET /:id/runs`, `GET /runs/:runId` and
 `GET /runs/:runId/output`. The CLI uses these same authenticated routes.
+
+## Run-history retention
+
+Retention is off until an operator sets a policy. For example, save
+`{"routineDays":7,"otherDays":90,"routineOutcomes":["not_due","busy"]}` in a
+JSON file. The routine window applies to skipped occurrences and successful
+runs with a configured outcome code. All other eligible runs, including failures,
+use the longer window. Manual requests, unfinished or uncertain runs, saved
+artifacts, and runs with notification receipts are never pruned by this policy.
+
+```sh
+nookframe jobs commands retention
+nookframe jobs commands retention preview --file policy.json
+nookframe jobs commands retention set --revision 0 --file policy.json
+```
+
+Preview counts eligible rows without deleting them. Use the current revision
+(`0` on first use). The owner prunes up to 1,000 eligible rows per minute when
+idle; deletions are permanent. Set the policy to JSON `null` to stop pruning.
+SQLite reuses freed space; pruning does not shrink the file in place. API routes
+are `GET /retention`, `POST /retention/preview` (`{policy}`), and `PATCH /retention`
+(`{revision,policy}`), relative to the command jobs API root.
 
 ## Output, notifications, and recovery
 

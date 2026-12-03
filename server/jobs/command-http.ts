@@ -26,6 +26,7 @@ export async function commandHttp(req: IncomingMessage, res: ServerResponse, sto
     let result: unknown;
     if (req.method === 'GET') {
       if (path === '') result = store.list();
+      else if (path === '/retention') result = store.retention();
       else if (isJob && parts.length === 1) result = store.get(first);
       else if (isJob && second === 'runs' && parts.length === 2) result = store.runs(first);
       else if (path === '/runs') result = store.runs();
@@ -39,7 +40,9 @@ export async function commandHttp(req: IncomingMessage, res: ServerResponse, sto
       const input = await body(req);
       if (!authenticated()) throw new CommandJobError('Authentication required', 401);
       if (draining()) throw new CommandJobError('Service draining', 503);
-      if (req.method === 'POST' && path === '') { result = store.create(input); res.statusCode = 201; }
+      if (req.method === 'POST' && path === '/retention/preview') result = store.previewRetention(input);
+      else if (req.method === 'PATCH' && path === '/retention') result = store.setRetention(input);
+      else if (req.method === 'POST' && path === '') { result = store.create(input); res.statusCode = 201; }
       else if (req.method === 'PATCH' && isJob && parts.length === 1) result = store.change(first, input);
       else if (req.method === 'DELETE' && isJob && parts.length === 1) result = store.remove(first, input);
       else if (req.method === 'POST' && isJob && second === 'run' && parts.length === 2) { result = store.manual(first, input); res.statusCode = 202; }

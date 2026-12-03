@@ -2,14 +2,24 @@ import { readFile } from 'node:fs/promises';
 import { uuid } from './command-store.js';
 import { commandJobsPath } from './command-http.js';
 
+const retentionUsage = 'Retention: nookframe jobs commands retention [preview --file FILE | set --revision N --file FILE]';
 const usage = 'Usage: nookframe jobs commands list | create --file FILE | show ID | edit ID --revision N --file FILE | pause ID --revision N | resume ID --revision N | delete ID --revision N | run ID --revision N --request-id UUID | runs [ID] | run-show ID | output ID | acknowledge ID --verified-processes-exited';
 export async function commandCli(args: string[], readInput: (file: string) => Promise<unknown>) {
   const [action, id, revFlag, rev, option, value] = args;
-  if (action === 'help' || !action) { console.log(usage); return; }
+  if (action === 'help' || !action) { console.log(`${usage}\n${retentionUsage}`); return; }
   const isId = !!id && uuid.test(id);
   const checkedRevision = isId && revFlag === '--revision' && /^[1-9]\d*$/.test(rev ?? '');
   let path = '', method = 'GET', input: unknown;
   if (action === 'list' && args.length === 1) { /* Collection endpoint. */ }
+  else if (action === 'retention') {
+    path = '/retention';
+    if (args.length === 1) { /* Read current policy. */ }
+    else if (args.length === 4 && id === 'preview' && revFlag === '--file') {
+      method = 'POST'; path += '/preview'; input = { policy: await readInput(rev) };
+    } else if (args.length === 6 && id === 'set' && revFlag === '--revision' && /^\d+$/.test(rev) && option === '--file') {
+      method = 'PATCH'; input = { revision: Number(rev), policy: await readInput(value) };
+    } else throw new Error(retentionUsage);
+  }
   else if (action === 'show' && isId && args.length === 2) path = `/${id}`;
   else if (action === 'runs' && (args.length === 1 || (isId && args.length === 2))) path = id ? `/${id}/runs` : '/runs';
   else if ((action === 'run-show' || action === 'output') && isId && args.length === 2) path = `/runs/${id}${action === 'output' ? '/output' : ''}`;

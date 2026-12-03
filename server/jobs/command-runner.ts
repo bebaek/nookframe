@@ -13,6 +13,7 @@ export class CommandRunner {
   private stopProcess?: () => void;
   private closing = false;
   private broken = false;
+  private nextPruneAt = 0;
   constructor(private store: CommandStore, private cwd: string, private paused: () => boolean,
     private notify: (run: CommandRun) => Promise<'sent' | 'failed' | 'unavailable'>,
     private env = process.env) {}
@@ -31,7 +32,13 @@ export class CommandRunner {
     if (this.closing || this.broken || this.paused() || this.active) return;
     this.active = Promise.resolve().then(async () => {
       if (this.closing || this.broken || this.paused()) return;
-      const run = this.store.tick();
+      const now = Date.now();
+      if (now >= this.nextPruneAt) {
+        this.nextPruneAt = now + 60_000;
+        try { this.store.pruneRetention(now); }
+        catch { console.error('Command history retention failed; will retry'); }
+      }
+      const run = this.store.tick(now);
       if (!run) return;
       const result = await this.execute(run);
       if (this.broken) return;
