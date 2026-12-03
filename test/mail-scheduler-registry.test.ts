@@ -75,6 +75,27 @@ test('shared server/CLI mail runtime schedules stable IDs after migration, renam
   } finally { await scheduler.close(); }
 });
 
+test('run-due accepts a paused stable ID, honors auth blocks, and preserves the legacy flag', async t => {
+  const { store } = fixture(t);
+  const accounts = new MailAccounts(store.registry!, [gmailAdapter(store)]);
+  await accounts.migrate();
+  const id = accounts.resolve('original').account.id;
+  await accounts.rename(id, 'renamed');
+  const now = new Date().toISOString();
+  store.write(store.path('state', `${id}.json`), { status: 'failed', attemptedAt: now, completedAt: now, error: 'RECONNECT_ACCOUNT' });
+  const result = spawnSync(process.execPath, [resolve('dist/mail/cli.js'), 'run-due', id], { encoding: 'utf8', timeout: 5000 });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { skipped: true });
+  assert.equal(store.account(id).polling, false);
+  assert.equal(store.status(id)?.error, 'RECONNECT_ACCOUNT');
+  store.write(store.path('state', `${id}.json`), { status: 'failed', attemptedAt: '2020-01-01T00:00:00Z', completedAt: '2020-01-01T00:00:00Z', error: 'SYNC_FAILED' });
+  const executed: string[] = [];
+  const sync = await syncMail(store, id, true, undefined, async file => { executed.push(file); return ''; }, () => {}, true);
+  assert.equal(sync.results[0].status, 'ok');
+  assert.deepEqual(executed, ['/usr/bin/mbsync', '/usr/bin/notmuch']);
+  assert.equal(store.account(id).polling, false);
+});
+
 test('scheduled CLI reports account-resolution failures on stderr without starting a job or exposing private state', async t => {
   const { store } = fixture(t);
   const accounts = new MailAccounts(store.registry!, [gmailAdapter(store)]);

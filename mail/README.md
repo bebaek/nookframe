@@ -522,38 +522,16 @@ browser login again. Re-enable jobs only after callback configuration is verifie
 
 ## Persistent retry jobs and partial indexes
 
-Run these commands from Terminal **or chat**; no first successful sync is required:
+Nookframe does not start a mail scheduler. Configure a generic command job to run
+`mailctl run-due ALIAS` on the desired cadence. This performs at most one due sync
+or index operation and honors the existing backoff and account lock. Legacy
+`mailctl jobs status` still shows the old polling flag and the saved retry policy;
+`jobs enable/pause` do not control the generic scheduler. To pause new runs, pause
+the command job. See [command jobs and migration](../docs/command-jobs.md).
 
-```sh
-mailctl jobs enable personal
-mailctl jobs status
-mailctl jobs pause personal
-# Index existing downloads immediately without contacting Google:
-mailctl index personal
-mailctl search --account personal --unread --limit 20
-```
-
-Jobs are opt-in per account. `enable` saves the existing polling flag and retains
-any cooldown; repeatedly enabling cannot bypass a quota delay. `pause` prevents
-future attempts, including queued accounts, but does not cancel a running attempt.
-There is no active-job cancellation command yet. Existing `account enable/disable`
-remain compatibility commands; the old enable command still requires a successful
-sync, so use `jobs enable` for initial-download retries.
-
-The existing server checks eligibility once a minute and spawns a private worker
-only when an enabled account is due. Configuration, failure counters, and timing
-survive redeployment. Per-account cross-process locks prevent overlapping sync or
-index work for the same account, while different accounts can run concurrently.
-The scheduler starts one worker per account, with **2 concurrent workers** by
-default. Set `MAIL_SYNC_CONCURRENCY` in the server environment to an integer 1–8.
-This bounds scheduled download and index-only workers together; manual commands
-obey account locks but do not consume scheduler slots. A manual `mailctl sync` without an alias visits accounts
-sequentially, reporting busy accounts and continuing with the others.
-
-**Migration from global locking:** pause all jobs and drain active sync/index
-workers before deploying. Old global-lock workers and new account-lock workers
-do not exclude each other. Lock targets are now `.locks/sync/ALIAS` under the mail
-root. Do not delete locks to bypass active work. Retry policy:
+For immediate maintenance, use `mailctl sync ALIAS` or `mailctl index ALIAS`.
+Manual commands also use the account lock. Do not delete locks to bypass active
+work. Retry policy:
 
 - Successful sync: every 10 minutes.
 - `MAIL_QUOTA`: wait 24 hours after completion (a conservative policy, not a
@@ -565,75 +543,17 @@ root. Do not delete locks to bypass active work. Retry policy:
 - Interrupted `syncing` record: wait at least an hour from its start and acquire
   the sync lock before retrying. A held lock still prevents another worker.
 
-`jobs status` shows enablement, next download eligibility time/reason, last
-attempt/phase, and separate index status. `indexRetry` reports local-index
-eligibility, and `nextWork` is the currently eligible action (`index`, `sync`, or
-null), not proof of an active worker. Each job includes its own `syncLockHeld`; the top-level
-field means any of the listed accounts is locked. An eligibility time is not a
-guarantee of immediate execution: scheduler capacity or same-account manual work
-can delay it. Server shutdown terminates all its worker groups; jobs resume
-eligibility checks after restart.
-This is a persistent retry policy, not a durable execution queue with job IDs.
+`mailctl diagnose ALIAS` reports download and index retry eligibility regardless
+of the legacy polling flag. `syncLockHeld` indicates that an account lock is held,
+not that a worker is making progress. For dispatch and results, inspect the
+command job's run history.
 
 ### Operational logging
 
-Pino writes structured JSON lines to **stderr** (UTC `time`, textual `level`,
-`service=nookframe`, `component=mail`, and `slot`). CLI stdout remains its existing
-JSON result contract. Scheduled workers inherit stderr into the server container
-log stream; their result stdout and all raw mbsync/notmuch output remain private.
-No new log files or log shipping service are needed: Kubernetes/Alloy/Loki can
-collect these events through the existing pod-log pipeline.
-
-Events:
-
-- `mail.scheduler.started`, `.stopping`, `.stopped`: scheduler lifecycle and capacity.
-- `mail.scheduler.error`: a sanitized error code instead of silently losing a tick.
-- `mail.job.dispatched`: scheduler launch, work type, and lateness from eligibility.
-- `mail.job.started`, `.phase_changed`, `.succeeded`, `.failed`: actual execution,
-  preparing/download/index phases, duration, safe error code, failure count, and
-  next retry time. Sync terminal records also include `downloadCompleted`,
-  `indexDeferred`, and the independent `indexNextRetryAt` deadline.
-- `mail.job.skipped`: a worker's under-lock eligibility recheck found pause,
-  cooldown, or a busy account. Routine scheduler cooldown checks emit nothing.
-- `mail.worker.failed`: sanitized scheduled CLI exceptions, including account
-  resolution/configuration failures before `mail.job.started`. This CLI-level
-  event is distinct from `mail.job.failed` and can accompany it for execution
-  exceptions; correlate by `attemptId` rather than counting both as attempts.
-- `mail.worker.exited`: worker exit code/signal and duration, including shutdown,
-  unexpected termination, or spawn failure. Exit is **not** proof of successful
-  mail work; use the job terminal event. A killed worker may have no terminal event.
-- `mail.polling.changed`: a persisted enable/pause change (no event for a no-op).
-- `mail.scheduler.health`: every five minutes on successful ticks, including
-  enabled accounts, active workers, blocked overdue accounts, oldest overdue
-  duration, and lock/capacity counts. Accounts actively handled by this scheduler
-  are not counted overdue. Overdue age of 15 minutes raises the event to WARN.
-- `mail.job.blocked` / `.unblocked`: identify persistent lock/capacity blocking;
-  warnings begin after five minutes and repeat no more than once per five minutes.
-
-Scheduler dispatch, worker lifecycle, and worker exit share a random `attemptId`.
-The server and CLI both initialize mail through the registry-aware `mailRuntime()`;
-workers receive stable IDs even after account renames, while pre-migration
-installations retain legacy-name scheduling without forcing a migration.
-Manual per-account work gets its own attempt ID. Registry `accountId` is stable
-across renames; pre-registry aliases are replaced by a deterministic `legacy-`
-hash. Neither ID should be promoted to Loki labels. Fields are explicitly
-projected; credentials, email addresses, message contents, paths, raw exception
-messages/stacks and subprocess output are never included in these records.
-Existing interactive `--progress` output is separate from operational events.
-
-Example LogQL queries (these do not install dashboards or alerts):
-
-```logql
-{namespace="nookframe"} | json | component="mail" | event="mail.job.failed"
-{namespace="nookframe"} | json | component="mail" | event="mail.scheduler.health"
-```
-
-Filter by `slot` when checking health: both slots can run schedulers against the
-shared account state. Alert on missing health events per running slot, or sustained
-`oldestOverdueMs` above an agreed threshold. A cooldown is not overdue before its
-retry deadline; disabled/auth-blocked accounts do not produce overdue work.
-Logs are best-effort operational evidence, not a transactional audit log or durable
-queue. Retention and alert configuration belong to the existing logging platform.
+`mailctl` writes sanitized operational events to stderr and JSON results to stdout.
+If run by Nookframe, stderr is discarded and stdout is saved only when configured.
+Use run receipts for dispatch and exit status and `mailctl diagnose` for the
+last mail attempt. A successful `run-due` exit can also mean nothing was due.
 
 After each mbsync attempt has exited, the worker attempts local indexing, **even
 after quota errors or timeouts**, unless a scheduled run must honor index backoff. Download failures/cooldowns remain recorded separately
@@ -651,7 +571,7 @@ MAIL_INDEX_TIMEOUT_MINUTES=120 mailctl index personal
 
 This indexes existing downloads without contacting Gmail, even during a provider
 quota cooldown; it does not clear that cooldown or mark a partial download complete.
-Set the variable in the Deployment environment to affect scheduled workers. Manual
+Set the variable on the owner and include it in the job's `inheritEnv` to affect scheduled workers. Manual
 `sync --progress` reports the configured indexing deadline. This is a wall-clock
 limit, not a progress/stall detector; deployment or backup shutdown can still
 interrupt it. Use Terminal rather than a long chat tool invocation for large indexes.
@@ -691,50 +611,11 @@ flow. Subprocess/provider diagnostics are intentionally suppressed, not dumped i
 chat or container logs. A killed sync may retain a `syncing` status and a short-lived
 stale lock until the next run; inspect timestamps, never blindly remove active locks.
 
-## Inbox Review
-
-Open **Workspace controls → Inbox Review** and check **Review unread Inbox mail
-across all accounts**. This workspace-wide setting is off by default and covers
-connected accounts, including ones added later. The first successful check after
-opt-in or upgrade reviews up to 12 recent unread Inbox messages (from the last
-24 hours) per account without sending push notifications. Later checks review
-newly seen unread Inbox mail. Archive, Spam, and Trash are not reviewed.
-
-- **Gmail:** checks after successful sync and indexing, including manual syncs
-  and retries of deferred indexes. This does not enable paused Gmail downloads.
-- **Zoho:** checks unread Inbox messages through its live API every ten minutes.
-  It uses the provider's message summaries rather than downloading mail.
-
-Each check sends up to 12 selected messages' subjects, dates, and short plain-text
-excerpts to the default provider and model in Nookframe’s Pi profile. Changes to
-that default take effect automatically. Review has no agent tools or conversation
-history, does not send HTML or attachments, and does not open links or change
-mail. It hides clear spam, phishing, and promotions from the review; uncertain
-mail stays visible. Routine mail does not need a deadline to appear. Results age
-out after seven days or when displaced by newer results (50 per account).
-Gmail results are grouped by thread; Zoho results are per message.
-
-To get push alerts, enable background browser notifications and then check
-**Notify me about new mail in Inbox Review** on each device. All newly included
-messages qualify, including routine mail and new replies in existing threads.
-Existing opt-ins carry over. Alerts are batched and deduplicated per device, and alerts during
-10 p.m.–7 a.m. in the timezone captured at opt-in are dropped, not queued.
-The alert contains no mail details and opens the review when tapped.
-
-The review shows when each account last succeeded, how many messages were checked,
-and whether checks failed or were limited. **Read message** opens a text-only
-preview without marking mail read or loading remote images. **Copy command**
-copies the equivalent `mailctl` command. **Dismiss** hides the review result
-without changing the mailbox. Disabling stops future checks and hides old results;
-re-enabling starts with a fresh, quiet first check.
-
 ## Independent local-index retries
 
-Enabled jobs now retry failed indexes even while downloads are blocked by Gmail
-quota or authentication errors. The scheduler runs `index ALIAS --scheduled`
-(local notmuch only), not another IMAP download. This uses the same account lock
-and shared worker limit as sync. Pausing jobs stops both kinds of future attempts;
-manual `mailctl index ALIAS` remains available while paused.
+`mailctl run-due` can retry failed indexes even while downloads are blocked by
+Gmail quota or authentication errors. An index-only run uses local notmuch and
+the same account lock as sync. `mailctl index ALIAS` remains available while paused.
 
 Per-account `state/ALIAS/index-status.json` persists index failure counts. Failed
 index attempts retry after 5 minutes, doubling up to 6 hours; successful indexing

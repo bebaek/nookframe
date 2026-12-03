@@ -28,30 +28,18 @@ test('summaries are opt-in per subscription, persisted, and removable', async ()
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('mail push opts in per browser, drops quiet hours and backlog, and deduplicates across restarts', async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'nookframe-mail-push-'));
+test('command push sends only a destination to signed-in subscribers', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'nookframe-command-push-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const calls: { payload: unknown; ttl?: number }[] = [];
-  const send: typeof webpush.sendNotification = async (_s, payload, options) => {
-    calls.push({ payload: JSON.parse(String(payload)), ttl: options?.TTL }); return {} as Awaited<ReturnType<typeof webpush.sendNotification>>;
-  };
-  const now = Date.parse('2026-12-01T13:00:00Z'); // 7 a.m. Chicago
-  let push = new PushNotifications(dir, 'https://example.test', () => true, send);
-  push.subscribe('opted-in', subscription, true);
-  push.subscribe('other', { ...subscription, endpoint: `${subscription.endpoint}-other` });
-  assert.throws(() => push.setMail('opted-in', true, 'not-a-zone', now - 120_000));
-  push.setMail('opted-in', true, 'America/Chicago', now - 120_000);
-  const quiet = { key: 'quiet', reviewedAt: now - 50_000 };
-  await push.notifyMail([quiet], () => now - 30_000);
-  assert.deepEqual(calls, []);
-  const fresh = { key: 'new-mail', reviewedAt: now };
-  await push.notifyMail([quiet, fresh, { ...fresh, key: 'old', reviewedAt: now - 120_000 }, { ...fresh, key: 'future', reviewedAt: now + 1 }], () => now);
-  assert.deepEqual(calls, [{ payload: { type: 'inbox-review' }, ttl: 120 }]);
-  push = new PushNotifications(dir, 'https://example.test', () => true, send);
-  await push.notifyMail([fresh], () => now + 1_000);
-  assert.equal(calls.length, 1);
-  push.remove('opted-in');
-  assert.equal(push.mailEnabled('opted-in'), false);
+  const calls: unknown[] = [];
+  const push = new PushNotifications(dir, 'https://example.test', id => id !== 'expired', async (_s, payload) => {
+    calls.push(JSON.parse(String(payload))); return { statusCode: 201, body: '', headers: {} };
+  });
+  assert.equal(await push.notifyCommand('/#terminal'), 'unavailable');
+  push.subscribe('expired', { ...subscription, endpoint: `${subscription.endpoint}-expired` });
+  push.subscribe('browser', subscription, true);
+  assert.equal(await push.notifyCommand('/#terminal'), 'sent');
+  assert.deepEqual(calls, [{ type: 'command-run', target: '/#terminal' }]);
 });
 
 test('real web-push creates encrypted VAPID requests with persisted application keys', async () => {

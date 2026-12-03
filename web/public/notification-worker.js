@@ -21,12 +21,13 @@ self.addEventListener('push', event => {
   // Response summaries are included only for subscriptions that opted in.
   let payload;
   try { payload = event.data?.json(); } catch { /* Older/malformed pushes open home. */ }
-  if (payload?.type === 'inbox-review' || payload?.type === 'urgent-mail') {
-    event.waitUntil(self.registration.showNotification('New mail in Inbox Review', {
-      body: 'Open Nookframe to review.', tag: 'nookframe:inbox-review', data: { inboxReview: true },
+  if (payload?.type === 'command-run') {
+    event.waitUntil(self.registration.showNotification('Nookframe job finished', {
+      body: 'Open Nookframe to review the result.', tag: 'nookframe:command-run', data: { commandTarget: commandTarget(payload.target) },
     }));
     return;
   }
+  if (payload?.type === 'inbox-review' || payload?.type === 'urgent-mail') return; // Older queued pushes.
   const threadId = payload?.type === 'attention' && validThreadId(payload.threadId) ? payload.threadId : undefined;
   event.waitUntil(self.registration.showNotification('Nookframe needs your attention', {
     body: (payload?.type === 'attention' && summaryBody(payload.summary)) || 'An agent run has ended. Open Nookframe to review the result.',
@@ -54,10 +55,17 @@ self.addEventListener('message', event => {
     }).catch(() => client.postMessage({ type: 'attention-error' })));
   }
 });
+function commandTarget(target) {
+  return typeof target === 'string' && /^(?:\/#terminal|\/#command-run=[a-f0-9-]{36}|\/#thread=[A-Za-z0-9_.!~*'()%\-]{1,12288})$/.test(target) ? target : '/';
+}
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   if (event.notification.data?.inboxReview === true || event.notification.data?.urgentMail === true) {
-    event.waitUntil(self.clients.openWindow('/#mail-urgency'));
+    event.waitUntil(self.clients.openWindow('/'));
+    return;
+  }
+  if (event.notification.data?.commandTarget) {
+    event.waitUntil(self.clients.openWindow(commandTarget(event.notification.data.commandTarget)));
     return;
   }
   if (event.notification.data?.push === true) {
