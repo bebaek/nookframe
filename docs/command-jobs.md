@@ -70,7 +70,11 @@ Read history with `GET /runs`, `GET /:id/runs`, `GET /runs/:runId` and
   stdout, and don't use programs that daemonize or escape their process group.
 - Omit `postRun` to discard output and send no notification. `saveStdout` stores
   up to 256 KiB of UTF-8 stdout per run (stderr is discarded). `notify` can be
-  `always` or `failure`. Push uses the owner's ordinary HTTPS browser subscriptions;
+  `always` or `failure`. Set `captureResult: true` to record a command's single
+  JSON stdout object `{"outcome":"some_code"}` separately from its exit status.
+  The token is limited to 64 lowercase letters, digits or underscores, starting
+  with a letter. Output over 1 KiB or outside the schema is marked `invalid`.
+  The raw stdout is not retained unless `saveStdout` is also set. Push uses the owner's ordinary HTTPS browser subscriptions;
   no result content is included. A receipt records push submission separately
   from execution; a failed or uncertain delivery is not retried automatically.
 - Set `presentation` to `preview` for the authenticated plain-text artifact
@@ -82,6 +86,18 @@ Read history with `GET /runs`, `GET /:id/runs`, `GET /runs/:runId` and
   `acknowledge RUN_ID --verified-processes-exited` (API: `POST /runs/:runId/acknowledge`
   with `{"verifiedProcessesExited":true}`). This records an interruption, not a
   successful run. Never acknowledge solely because the old scheduler is unreachable.
+
+### Enable receipts on existing mail jobs
+
+After updating the release, pause each job and wait for any active run to finish.
+Edit its definition to append `--receipt` to the `run-due` arguments and set
+`postRun.captureResult: true`; keep the other settings and use the current revision.
+Run it manually and inspect `result` with `run-show`, then resume it. Historical
+runs keep `result: null`. Do not enable `saveStdout` just to get a receipt.
+
+Before rolling back to a release without receipts, pause and drain the jobs, then
+revert those definition changes. The old release can read the ledger, but its
+`mailctl` does not support `--receipt`.
 
 ## Mail cutover for an existing deployment
 
@@ -99,7 +115,9 @@ is never generated or enabled automatically.
    against this mail store. Preserve `MAIL_DIR`, `GOOGLE_DIR`, Maildir, indexes,
    and provider authorization. Enable the command service on one new owner only.
 3. For Gmail, use the installed `mailctl` executable with args
-   `["run-due", "ACCOUNT"]` and a 60-second interval. `run-due` performs at most
+   `["run-due", "ACCOUNT", "--receipt"]`, `postRun.captureResult: true`, and a
+   60-second interval. Receipts distinguish `not_due`, `auth_blocked`, `busy`,
+   `synced`, `downloaded_index_deferred`, `indexed`, and failures. `run-due` performs at most
    one policy-eligible sync or index operation under the existing account lock,
    including backoff and auth-block checks. It does **not** re-enable the legacy
    polling flag. Use a timeout long enough for the provider's backfill and indexing

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, mkdirSync, openSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { CommandResult } from './command-result.js';
 import { nextOccurrence } from './schedules.js';
 import { validateSchedule, type Schedule } from './store.js';
 
@@ -11,7 +12,7 @@ export interface CommandDefinition {
   name: string; executable: string; args: string[]; schedule: CommandSchedule; timeoutSeconds: number;
   inheritEnv?: string[];
   presentation: { kind: 'preview' } | { kind: 'terminal' } | { kind: 'chat'; threadId: string };
-  postRun?: { saveStdout?: boolean; notify?: 'always' | 'failure' };
+  postRun?: { saveStdout?: boolean; captureResult?: boolean; notify?: 'always' | 'failure' };
 }
 export interface CommandJob extends CommandDefinition { id: string; revision: number; enabled: boolean; nextAt: number | null }
 export type Outcome = 'succeeded' | 'failed' | 'timed_out' | 'interrupted';
@@ -20,6 +21,7 @@ export interface CommandRun {
   createdAt: number; startedAt: number | null; endedAt: number | null;
   status: 'queued' | 'running' | 'skipped' | 'uncertain' | Outcome;
   exitCode: number | null; artifactSaved: boolean; truncated: boolean;
+  result: CommandResult | 'invalid' | null;
   notification: 'pending' | 'sent' | 'unavailable' | 'failed' | 'uncertain' | null;
 }
 
@@ -48,8 +50,8 @@ export function validateDefinition(input: unknown): CommandDefinition {
   if (p.kind === 'chat' ? !text(p.threadId, 1024) || !p.threadId || /[\u0000-\u001f\u007f\uD800-\uDFFF]/u.test(p.threadId) :
     !['preview', 'terminal'].includes(String(p.kind)) || 'threadId' in p) throw new CommandJobError('Invalid presentation');
   if (v.postRun !== undefined) {
-    const h = fields(v.postRun, ['saveStdout', 'notify']);
-    if (('saveStdout' in h && typeof h.saveStdout !== 'boolean') || ('notify' in h && h.notify !== 'always' && h.notify !== 'failure')) throw new CommandJobError('Invalid post-run hooks');
+    const h = fields(v.postRun, ['saveStdout', 'captureResult', 'notify']);
+    if (('saveStdout' in h && typeof h.saveStdout !== 'boolean') || ('captureResult' in h && typeof h.captureResult !== 'boolean') || ('notify' in h && h.notify !== 'always' && h.notify !== 'failure')) throw new CommandJobError('Invalid post-run hooks');
   }
   if (p.kind === 'preview' && !(v.postRun as CommandDefinition['postRun'])?.saveStdout) throw new CommandJobError('Preview requires saving stdout');
   return structuredClone(v) as unknown as CommandDefinition;
@@ -66,6 +68,7 @@ const run = (row: Record<string, unknown>): CommandRun => ({
   id: String(row.id), jobId: String(row.job_id), job: JSON.parse(String(row.definition)), revision: Number(row.revision),
   scheduledAt: row.scheduled_at as number | null, createdAt: Number(row.created_at), startedAt: row.started_at as number | null,
   endedAt: row.ended_at as number | null, status: row.status as CommandRun['status'], exitCode: row.exit_code as number | null,
+  result: typeof row.result_outcome === 'string' ? row.result_outcome === '!' ? 'invalid' : { outcome: row.result_outcome } : null,
   artifactSaved: !!row.artifact_saved, truncated: !!row.truncated, notification: row.notification as CommandRun['notification'],
 });
 const recent = 30_000;
@@ -91,6 +94,12 @@ export class CommandStore {
         CREATE INDEX IF NOT EXISTS run_history ON runs(job_id, created_at DESC);
         PRAGMA user_version=1; COMMIT;`);
       else if (version !== 1) throw new Error('Unsupported command job database');
+      // Additive: old releases can still open the ledger and ignore the new field.
+      this.transaction(() => {
+        if (!this.db.prepare('PRAGMA table_info(runs)').all().some(column => column.name === 'result_outcome')) {
+          this.db.exec('ALTER TABLE runs ADD COLUMN result_outcome TEXT');
+        }
+      });
     } catch (error) { this.db.close(); throw error; }
   }
   close() { this.db.close(); }
@@ -186,9 +195,9 @@ export class CommandStore {
     if (!this.db.prepare("UPDATE runs SET status='interrupted', ended_at=? WHERE id=? AND status='uncertain'").run(now, id).changes) throw new CommandJobError('Run is not uncertain', 409);
     return this.getRun(id);
   }
-  finish(run: CommandRun, status: Outcome, code: number | null, output: string | null, truncated: boolean, notify: boolean, now = Date.now()) {
-    if (!this.db.prepare(`UPDATE runs SET status=?, ended_at=?, exit_code=?, output=?, artifact_saved=?, truncated=?, notification=?
-      WHERE id=? AND status='running'`).run(status, now, code, output, Number(output !== null), Number(truncated), notify ? 'pending' : null, run.id).changes) throw new Error('Command ownership lost');
+  finish(run: CommandRun, status: Outcome, code: number | null, output: string | null, truncated: boolean, notify: boolean, now = Date.now(), result: CommandRun['result'] = null) {
+    if (!this.db.prepare(`UPDATE runs SET status=?, ended_at=?, exit_code=?, output=?, artifact_saved=?, truncated=?, notification=?, result_outcome=?
+      WHERE id=? AND status='running'`).run(status, now, code, output, Number(output !== null), Number(truncated), notify ? 'pending' : null, result === 'invalid' ? '!' : result?.outcome ?? null, run.id).changes) throw new Error('Command ownership lost');
   }
   notification(id: string, outcome: 'sent' | 'failed' | 'unavailable') {
     this.db.prepare("UPDATE runs SET notification=? WHERE id=? AND notification='pending'").run(outcome, id);

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import { CommandStore } from '../server/jobs/command-store.js';
 import { CommandRunner, commandTarget } from '../server/jobs/command-runner.js';
 
@@ -70,6 +71,45 @@ test('manual requests are idempotent; uncertain work blocks dispatch until verif
     assert.equal(store.acknowledge(queued.id).status, 'interrupted');
     assert.equal(store.tick(5)?.id, waiting.id);
   } finally { store.close(); }
+});
+
+test('result column migrates existing history and remains readable on reopen', t => {
+  const dir = fixture(t);
+  let store = new CommandStore(dir);
+  const job = store.create(definition);
+  const { id } = store.manual(job.id, { revision: 1, requestId: randomUUID() });
+  store.finish(store.tick()!, 'succeeded', 0, null, false, false);
+  store.close();
+  const old = new DatabaseSync(join(dir, 'commands.sqlite'));
+  old.exec('ALTER TABLE runs DROP COLUMN result_outcome'); old.close();
+  store = new CommandStore(dir);
+  try { assert.equal(store.getRun(id).result, null); assert.equal(store.getRun(id).status, 'succeeded'); }
+  finally { store.close(); }
+});
+
+test('runner records bounded structured outcomes without retaining stdout or changing exit status', { timeout: 12000 }, async t => {
+  const dir = fixture(t);
+  const store = new CommandStore(dir);
+  const runner = new CommandRunner(store, dir, () => false, async () => 'unavailable');
+  try {
+    await runner.start();
+    for (const [stdout, code, expected] of [
+      ['{"outcome":"not_due"}', 0, { outcome: 'not_due' }],
+      ['{"outcome":"sync_failed"}', 1, { outcome: 'sync_failed' }],
+      ['{"outcome":"not_due","extra":"private"}', 0, 'invalid'],
+      [' '.repeat(1025) + '{"outcome":"not_due"}', 0, 'invalid'],
+    ] as const) {
+      const job = store.create({ ...definition, args: ['-e', `console.log(${JSON.stringify(stdout)});process.exitCode=${code}`],
+        presentation: { kind: 'terminal' }, postRun: { captureResult: true } });
+      const { id } = store.manual(job.id, { revision: 1, requestId: randomUUID() });
+      while (['queued', 'running'].includes(store.getRun(id).status)) await delay(20);
+      const run = store.getRun(id);
+      assert.deepEqual(run.result, expected);
+      assert.equal(run.status, code ? 'failed' : 'succeeded');
+      assert.equal(run.artifactSaved, false);
+      assert.throws(() => store.output(id), /Artifact unavailable/);
+    }
+  } finally { await runner.close(); store.close(); }
 });
 
 test('runner uses literal argv, bounds saved output, keeps dedicated hook receipts and times out', { timeout: 10000 }, async t => {

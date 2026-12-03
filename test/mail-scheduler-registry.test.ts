@@ -86,6 +86,11 @@ test('run-due accepts a paused stable ID, honors auth blocks, and preserves the 
   const result = spawnSync(process.execPath, [resolve('dist/mail/cli.js'), 'run-due', id], { encoding: 'utf8', timeout: 5000 });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), { skipped: true });
+  const receipt = (...args: string[]) => spawnSync(process.execPath, [resolve('dist/mail/cli.js'), 'run-due', ...args, '--receipt'], { encoding: 'utf8', timeout: 5000 });
+  assert.deepEqual(JSON.parse(receipt(id).stdout), { outcome: 'auth_blocked' });
+  const missing = receipt('original');
+  assert.equal(missing.status, 1);
+  assert.deepEqual(JSON.parse(missing.stdout), { outcome: 'check_failed' });
   assert.equal(store.account(id).polling, false);
   assert.equal(store.status(id)?.error, 'RECONNECT_ACCOUNT');
   store.write(store.path('state', `${id}.json`), { status: 'failed', attemptedAt: '2020-01-01T00:00:00Z', completedAt: '2020-01-01T00:00:00Z', error: 'SYNC_FAILED' });
@@ -93,6 +98,7 @@ test('run-due accepts a paused stable ID, honors auth blocks, and preserves the 
   const sync = await syncMail(store, id, true, undefined, async file => { executed.push(file); return ''; }, () => {}, true);
   assert.equal(sync.results[0].status, 'ok');
   assert.deepEqual(executed, ['/usr/bin/mbsync', '/usr/bin/notmuch']);
+  assert.deepEqual(JSON.parse(receipt(id).stdout), { outcome: 'not_due' });
   assert.equal(store.account(id).polling, false);
 });
 

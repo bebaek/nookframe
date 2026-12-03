@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import lockfile from 'proper-lockfile';
+import { MAX_RESULT_BYTES, parseCommandResult } from './command-result.js';
 import { CommandStore, type CommandRun, type Outcome } from './command-store.js';
 
 export const commandTarget = (run: CommandRun) => run.job.presentation.kind === 'chat' ? `/#thread=${encodeURIComponent(run.job.presentation.threadId)}` :
@@ -36,24 +37,26 @@ export class CommandRunner {
       if (this.broken) return;
       const when = run.job.postRun?.notify;
       const notify = when === 'always' || (when === 'failure' && result.status !== 'succeeded');
-      this.store.finish(run, result.status, result.code, result.output, result.truncated, notify);
+      this.store.finish(run, result.status, result.code, result.output, result.truncated, notify, Date.now(), result.receipt);
       if (notify) this.store.notification(run.id, await this.notify(run).catch(() => 'failed' as const));
     }).catch(() => { this.broken = true; console.error('Command runner stopped after an internal error; inspect run history'); })
       .finally(() => { this.active = undefined; });
   }
-  private execute(run: CommandRun): Promise<{ status: Outcome; code: number | null; output: string | null; truncated: boolean }> {
+  private execute(run: CommandRun): Promise<{ status: Outcome; code: number | null; output: string | null; truncated: boolean; receipt: CommandRun['result'] }> {
     const save = run.job.postRun?.saveStdout === true;
+    const capture = run.job.postRun?.captureResult === true;
+    const limit = save ? 256 * 1024 : MAX_RESULT_BYTES;
     // Inherit only the selected application variables and basic process context.
     const env = Object.fromEntries([...new Set(['PATH', 'HOME', 'LANG', ...run.job.inheritEnv ?? []])]
       .filter(key => this.env[key] !== undefined).map(key => [key, this.env[key]]));
     return new Promise(resolve => {
-      const child = spawn(run.job.executable, run.job.args, { cwd: this.cwd, env, detached: true, shell: false, stdio: ['ignore', save ? 'pipe' : 'ignore', 'ignore'] });
+      const child = spawn(run.job.executable, run.job.args, { cwd: this.cwd, env, detached: true, shell: false, stdio: ['ignore', save || capture ? 'pipe' : 'ignore', 'ignore'] });
       const chunks: Buffer[] = [];
       let length = 0, truncated = false, termination: Outcome | undefined, hardKill: ReturnType<typeof setTimeout> | undefined;
       let spawnFailed = false;
       child.on('error', () => { spawnFailed = true; });
       child.stdout?.on('data', (data: Buffer) => {
-        const kept = data.subarray(0, Math.max(0, 256 * 1024 - length));
+        const kept = data.subarray(0, Math.max(0, limit - length));
         if (kept.length) chunks.push(Buffer.from(kept));
         length += kept.length;
         truncated ||= kept.length !== data.length;
@@ -75,8 +78,10 @@ export class CommandRunner {
       child.on('close', code => {
         clearTimeout(timeout); clearTimeout(hardKill);
         this.stopProcess = undefined;
+        const stdout = Buffer.concat(chunks, length).toString('utf8');
+        const receipt = capture && !termination && !spawnFailed ? (!truncated && parseCommandResult(stdout)) || 'invalid' : null;
         resolve({ status: termination ?? (code === 0 && !spawnFailed ? 'succeeded' : 'failed'), code,
-          output: save ? Buffer.concat(chunks, length).toString('utf8') : null, truncated });
+          output: save ? stdout : null, truncated: save && truncated, receipt });
       });
     });
   }
