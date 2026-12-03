@@ -7,6 +7,7 @@ import shlex
 import subprocess
 from string import Template
 import sys
+from tempfile import TemporaryDirectory
 import time
 from contextlib import ExitStack
 
@@ -101,7 +102,7 @@ def install():
             wrapper = (props.get('WorkingDirectory') == str(legacy_root)
                        and exec_start.startswith('{ path=/bin/bash ; argv[]=/bin/bash .local/start ;'))
             if (props.get('LoadState') != 'loaded' or props.get('ActiveState') not in ('active', 'inactive', 'failed')
-                    or props.get('FragmentPath') != str(target) or target.is_symlink()
+                    or props.get('FragmentPath') != str(target) or not target.is_file()
                     or not (direct or wrapper) or not legacy.is_file()):
                 raise SystemExit('Migration requires the checkout user unit and its original .local/start.')
             if props.get('ActiveState') == 'active':
@@ -111,7 +112,8 @@ def install():
                 old_pid = main_pid()
                 if old_pid <= 0:
                     raise RuntimeError('Service has no running process to drain.')
-            previous_unit = target.read_text()
+            previous_link = os.readlink(target) if target.is_symlink() else None
+            previous_unit = target.read_bytes()
             backup = target.with_suffix('.service.checkout-backup')
             if backup.exists() or backup.is_symlink():
                 raise RuntimeError(f'Existing migration backup left unchanged: {backup}')
@@ -142,7 +144,8 @@ def install():
                                                root, home / 'releases', npm,
                                                os.environ.get('NOOKFRAME_BUILD_REVISION', 'HEAD')], env=env, text=True).strip())
         if migrate:
-            if target.read_text() != previous_unit:
+            current_link = os.readlink(target) if target.is_symlink() else None
+            if current_link != previous_link or target.read_bytes() != previous_unit:
                 raise RuntimeError('Service unit changed during the build; not migrating.')
             if old_pid:
                 print('Waiting for active chats to drain', flush=True)
@@ -150,8 +153,11 @@ def install():
             if main_pid() != old_pid:
                 raise RuntimeError('Service process changed during migration; not switching.')
         if migrate:
-            with backup.open('x') as output:
-                output.write(previous_unit)
+            if previous_link is not None:
+                backup.symlink_to(previous_link)
+            else:
+                with backup.open('xb') as output:
+                    output.write(previous_unit)
             launcher.write_text(text)
         else:
             subprocess.run(['bash', root / 'scripts/install-native.sh', *sys.argv[1:]], check=True,
@@ -166,9 +172,16 @@ def install():
             if old_pid:
                 systemctl('stop', unit)
                 stopped_old = True
-            with target.open('w' if migrate else 'x') as output:
+            if migrate:
+                with TemporaryDirectory(prefix='.nookframe-unit-', dir=target.parent) as temp:
+                    new_unit = Path(temp) / unit
+                    new_unit.write_text(service)
+                    new_unit.replace(target)  # Replace the link, never write through it.
                 wrote_unit = True
-                output.write(service)
+            else:
+                with target.open('x') as output:
+                    wrote_unit = True
+                    output.write(service)
             systemctl('daemon-reload')
             if systemctl('show', unit, '-p', 'WorkingDirectory', '--value') != str(home):
                 raise RuntimeError('A unit override changed WorkingDirectory; inspect the drop-ins.')
@@ -183,15 +196,14 @@ def install():
             if wrote_unit:
                 systemctl('stop', unit)
                 if migrate:
-                    target.write_text(backup.read_text())
-                    backup.unlink()
+                    backup.replace(target)
                 else:
                     systemctl('disable', unit)
                     target.unlink()
                 systemctl('daemon-reload')
             if stopped_old:
                 systemctl('start', unit)
-            if migrate and backup.exists():
+            if migrate and (backup.exists() or backup.is_symlink()):
                 backup.unlink()
             current.unlink()
             launcher.unlink()

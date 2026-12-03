@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -55,7 +55,12 @@ test('native service installs separately and migrates without moving legacy data
         mkdirSync(dirname(legacy));
         const cd = kind === 'direct' ? 'cd -- "$(dirname -- "$0")/.."' : `cd -- ${checkout}`;
         writeFileSync(legacy, `#!/bin/bash\n${cd}\nexport STATE_DIR="$PWD/.local/state"\nexec node dist/server/main.js\n`);
-        writeFileSync(unit, '# previous unit\n');
+        if (kind === 'direct') {
+          writeFileSync(join(dir, 'external.service'), '# previous unit\n');
+          symlinkSync(join(dir, 'external.service'), unit);
+        } else {
+          writeFileSync(unit, '# previous unit\n');
+        }
         assert.match(run('--isolated').stderr, /Existing unit left unchanged/);
         assert.equal(readFileSync(unit, 'utf8'), '# previous unit\n');
       }
@@ -69,6 +74,10 @@ test('native service installs separately and migrates without moving legacy data
         assert.match(launcher, /\$legacy_dir\/\.local\/state/);
         assert.equal(readFileSync(`${unit}.checkout-backup`, 'utf8'), '# previous unit\n');
         assert.equal(existsSync(legacy), true);
+        if (kind === 'direct') {
+          assert.equal(readlinkSync(`${unit}.checkout-backup`), join(dir, 'external.service'));
+          assert.equal(readFileSync(join(dir, 'external.service'), 'utf8'), '# previous unit\n');
+        }
       } else {
         assert.ok(launcher.includes(join(state, 'nookframe/state')));
         assert.equal(existsSync(join(state, 'nookframe/access-token')), true);
