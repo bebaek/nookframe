@@ -19,8 +19,9 @@ details.
 
 ## Native installer (existing trusted checkout)
 
-Requires Node.js 24+, Bash, Python 3, make, and a C++ compiler. From the
-Nookframe checkout:
+Install Node.js 24+ from a distribution that includes npm, and verify that
+`node --version` and `npm --version` work in your shell. Native builds also
+require Bash, Python 3, make, and a C++ compiler. From the Nookframe checkout:
 
 ```bash
 # 1. Install (existing Pi + token authentication by default).
@@ -94,9 +95,9 @@ services. Neither native install target runs it automatically.
 ### Run continuously with Linux user systemd
 
 From a **host terminal** with a working `systemctl --user`, as the regular
-user who owns the checkout (no `sudo`), run `make install-native` once as
-above. Skip it if you already have a built `.local/start`. Stop any foreground
-Nookframe instance, then run:
+user who owns the checkout (no `sudo`), run the following **instead of**
+`make install-native`. For an existing checkout service or launcher, see the
+[migration instructions](docs/native-restart.md#migrate-an-existing-checkout-service).
 
 ```sh
 make install-native-service
@@ -104,11 +105,12 @@ systemctl --user status nookframe.service
 journalctl --user -u nookframe.service -f
 ```
 
-Open **http://localhost:3000** and sign in as above. This enables and starts
-`nookframe.service`, which restarts on failure. Keep the checkout and selected
-Node.js installation in place; the unit runs `.local/start` from this checkout
-using the Node.js selected in your shell at registration. It does not source
-shell startup files or inherit the installing shell's environment. For persistent
+Open **http://localhost:3000**. For token sign-in, read
+`~/.local/state/nookframe/access-token` privately. The service starts from
+`~/.local/share/nookframe/current`, not the checkout. Releases and persistent
+data honor `XDG_DATA_HOME` and `XDG_STATE_HOME`, respectively. Keep the Node.js
+installation selected at setup in place. The service does not source shell
+startup files or inherit the installing shell's environment. For persistent
 settings such as `PORT` or `WORKSPACE_DIR`, use a drop-in via
 `systemctl --user edit nookframe.service` (under `[Service]`, add e.g.
 `Environment=WORKSPACE_DIR=/absolute/project/path`). If you change `PORT`,
@@ -123,13 +125,11 @@ loginctl enable-linger "$USER"
 ```
 
 If policy denies this, ask the host administrator. The installer does not change
-linger settings or replace a different existing unit. Existing-Pi installs also
-register the [restart helper](docs/native-restart.md); use `make restart` from a
-host terminal or `make queue-restart` from Nookframe to build and restart with
-chat draining. To refresh dependencies, use
-`make queue-update-native` from Nookframe or `make update-native` from a host
-terminal. For isolated Pi, use
-`systemctl --user restart nookframe.service` when no tasks are active.
+linger settings or replace a different existing unit. Use `make restart` from a
+host terminal or `make queue-restart` from Nookframe to restart the installed
+release without rebuilding. Use `make update-native` or
+`make queue-update-native` to build and deploy a committed version from any
+trusted checkout. See [native maintenance](docs/native-restart.md).
 To stop the service and disable automatic startup without deleting any data,
 run `systemctl --user disable --now nookframe.service` from the host terminal.
 
@@ -160,7 +160,7 @@ and multi-user hosts. Tokenless sessions are invalidated on server restart.
 
 ## First run without containers
 
-Requires Node.js 24+, Bash, Python 3, make, and a C++ compiler (for node-pty).
+Requires Node.js 24+ with npm, Bash, Python 3, make, and a C++ compiler (for node-pty).
 Run these commands from this directory:
 
 ```bash

@@ -67,8 +67,8 @@ const presenceDir = process.env.NOOKFRAME_AGENT_PRESENCE === '0' ? '' : join(exi
 const presence = presenceDir ? new PresenceStore(presenceDir) : undefined;
 const initialThread = await threads.initial();
 const jobStore = new JobStore(resolve(process.env.NOOKFRAME_JOBS_DIR ?? join(stateDir, 'jobs')));
-// The oneshot owns this private runtime directory; systemd removes it on exit.
-const restartMarker = existingPi && process.env.XDG_RUNTIME_DIR ? join(process.env.XDG_RUNTIME_DIR, 'nookframe-restart', String(process.pid)) : undefined;
+// Each maintenance job owns its markers, not the shared directory.
+const restartMarker = (existingPi || process.env.NOOKFRAME_NATIVE_SERVICE === '1') && process.env.XDG_RUNTIME_DIR ? join(process.env.XDG_RUNTIME_DIR, 'nookframe-restart', String(process.pid)) : undefined;
 const draining = () => !!restartMarker && existsSync(restartMarker);
 const draftModel = () => newThreadModel(stateDir, agentDir, process.env, !!existingPi);
 const workspace = new Workspaces(threads, threads.id(initialThread), (file, threadStateDir, background, newlyCreated) => {
