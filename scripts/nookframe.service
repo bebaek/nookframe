@@ -3,9 +3,10 @@ Description=Nookframe native workspace
 
 [Service]
 Type=exec
-WorkingDirectory=$checkout
+WorkingDirectory=$install_dir
 Environment="PATH=$service_path"
-ExecStart=/bin/bash .local/start
+Environment=NOOKFRAME_NATIVE_SERVICE=1
+ExecStart=/bin/bash ./start
 Restart=on-failure
 RestartSec=5s
 KillMode=mixed

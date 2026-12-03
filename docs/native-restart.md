@@ -1,53 +1,31 @@
-# Queue a native restart
+# Native Linux service maintenance
 
-For the Linux existing-Pi **user** service `nookframe.service`, running Node directly (or via an `exec` wrapper) with the checkout as its working directory. Requires systemd, curl, flock, installed build dependencies in the checkout, and the same `XDG_RUNTIME_DIR` in both services. The helper runs `node --run build` with the running service’s Node executable; npm need not be on systemd’s `PATH`. The installer sets the helper’s `WorkingDirectory` to the checkout. The probe connects directly to IPv4 loopback and sends `Host: localhost:3000` by default. If you change the app's port or use `127.0.0.1` instead of `localhost` in its tokenless `PUBLIC_ORIGIN`, set `NOOKFRAME_RESTART_PORT` or `NOOKFRAME_RESTART_HOST` as needed. Use an `Environment=` setting under `[Service]` in a user drop-in for `nookframe-restart.service`; export the same settings in the shell for `make update-native`, `make queue-update-native`, and the `restart-unconfirmed` target pair.
+The user unit `nookframe.service` runs the release selected by `current`, not the checkout. Run the commands below from a trusted Nookframe checkout. The update uses the checkout's committed `HEAD`; it does not pull or include uncommitted changes. The checkout must remain available until the build finishes.
 
-[`make install-native-service`](../README.md#run-continuously-with-linux-user-systemd) installs the helper for existing-Pi launchers. If you registered `nookframe.service` manually, install just the helper once from a **host terminal** (it does not restart the app):
+| Operation | Host terminal (waits) | Nookframe (returns immediately) |
+| --- | --- | --- |
+| Restart the installed release | `make restart` | `make queue-restart` |
+| Build and install a new release | `make update-native` | `make queue-update-native` |
 
-```sh
-cd ~/code/nookframe
-make install-restart-helper
-```
+Finish the chat turn after queuing so it can drain. Close active Terminal tasks before doing either operation; they are not drained. Restart does not build or need npm. Update requires Node.js 24+, npm, Git, tar, Python 3, make, and a C++ compiler. It builds a separate release and installs locked dependencies while the current release serves. Only after a successful build and chat drain does it stop the service, atomically switch `current`, and start the replacement. If startup or readiness fails, it attempts to restore and start the previous release. This does not roll back persistent data; follow any release-specific migration instructions separately. Releases are retained on disk; do not delete the active or rollback release.
 
-For routine code updates, run from the checkout:
-
-```sh
-make restart        # Host terminal: wait for completion and readiness
-make queue-restart  # Nookframe: queue the same job and return immediately
-```
-
-Choose one. Follow the job with `journalctl --user -u nookframe-restart.service -f`.
-
-From chat, report **queued**, then finish the turn so the helper can drain it. The helper blocks new prompts, waits up to ten minutes for active chat operations, builds, restarts, and checks readiness from the replacement PID. An unavailable agent whose process has exited does not block restart. If exit cannot be confirmed, the normal restart stops without building. The authenticated [operations sessions](operations.md) command identifies blocking thread IDs and their `restartBlocker` (`busy` or `unconfirmed`).
-
-If interrupting unavailable agents is acceptable, use `make restart-unconfirmed` from a host terminal or `make queue-restart-unconfirmed` from Nookframe. Both still drain known active operations and require a successful build.
-
-## Refresh dependencies
-
-Both restart targets check that the installed dependencies match the package files and running Node ABI. If the receipt is missing (including on older installs) or stale, run this from a **host terminal** with npm and the native build prerequisites available:
+If the helper cannot confirm an agent exited, it refuses to restart. Use `make restart-unconfirmed` (host) or `make queue-restart-unconfirmed` (Nookframe) only if interruption is acceptable. The probe uses IPv4 loopback and sends `Host: localhost:3000` by default. Export `NOOKFRAME_RESTART_PORT` or `NOOKFRAME_RESTART_HOST=127.0.0.1` before running the Make target if your service uses those settings. This does not alter browser access controls.
 
 ```sh
-make update-native
+journalctl --user -u 'nookframe-release-*.service' -u nookframe.service -n 60 -f
 ```
 
-From Nookframe, use `make queue-update-native` instead. It starts the same update as an independent systemd user job and returns immediately. Report **queued** and finish the turn so the job can drain it. Follow progress from a host terminal with `journalctl --user -u nookframe-update.service -f`.
+## Migrate an existing checkout service
 
-The update waits for chats to drain, stops the service before replacing `node_modules`, installs the locked dependencies, rebuilds `node-pty` and the app, and starts the service again. It does not pull code. Close active Terminal tasks before either command; the helper does not monitor them. Systemd removes the private drain marker after the job ends.
-
-If installation or build fails after stopping the service, fix the error and recover from the checkout in a host terminal (with the same Node runtime as the service). Also use these steps if the service is already stopped or predates the restart probe:
+Preserve the original checkout's `.local` directory and your Pi profile. Finish active Terminal tasks. From the checkout with the migration code, choose one:
 
 ```sh
-systemctl --user stop nookframe.service &&
-  npm ci --include=dev --ignore-scripts &&
-  npm rebuild node-pty --foreground-scripts &&
-  node scripts/native-dependencies.mjs record &&
-  node --run build &&
-  systemctl --user start nookframe.service
+make migrate-native-service        # Host terminal: wait for completion
+make queue-migrate-native-service  # Nookframe: queue and finish the chat turn
 ```
 
-Neither command rolls back dependencies or build outputs.
+Do not stop a running service first. Migration builds the release before draining chats and switching the unit. A running legacy service must support the restart probe; if it predates the probe, stop it manually after all tasks finish and use the host-terminal command. Follow the job with `journalctl --user -u nookframe-release-migrate.service -f`.
 
-```sh
-systemctl --user status nookframe-restart.service nookframe-restart-unconfirmed.service nookframe-update.service nookframe.service
-journalctl --user -u nookframe-restart.service -u nookframe-restart-unconfirmed.service -u nookframe-update.service -u nookframe.service -n 40
-```
+When building from a separate worktree, pass `LEGACY_CHECKOUT=/absolute/path/to/original-checkout` to either target. Migration uses the existing `.local/start` settings, keeps the original `.local` data paths, and saves the previous unit as `nookframe.service.checkout-backup` beside the user unit. If the unit was a symlink, the backup is that symlink; migration leaves its target and any drop-ins untouched. It expects the generated checkout launcher and a service registered in your user config. If you use custom relative data paths, a custom launcher, or unit drop-ins that replace `ExecStart` or `WorkingDirectory`, review and migrate those settings manually rather than relocating data by guesswork. Do not remove the old checkout's `.local` directory. The old restart helper is no longer used by the Make targets.
+
+If normal startup fails, inspect the service journal from a host terminal. If migrating, you can stop the service, restore the saved unit, run `systemctl --user daemon-reload`, and start the checkout service again. Do not start both installations against the same data.

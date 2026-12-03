@@ -1,81 +1,88 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 
-test('native service installer enables its checkout without replacing existing units', {
+test('native service installs separately and migrates without moving legacy data', {
   skip: process.platform !== 'linux' || process.getuid?.() === 0,
 }, () => {
-  const dir = mkdtempSync(join(tmpdir(), 'nookframe-install-'));
-  const checkout = join(dir, 'checkout with %i');
-  const bin = join(dir, 'bin');
-  const config = join(dir, 'config');
-  const unit = join(config, 'systemd/user/nookframe.service');
-  const helper = join(dirname(unit), 'nookframe-restart.service');
-  const log = join(dir, 'calls');
-  try {
-    for (const path of [bin, join(checkout, 'scripts'), join(checkout, '.local'), join(checkout, 'dist/server')]) {
-      mkdirSync(path, { recursive: true });
-    }
-    cpSync(resolve('Makefile'), join(checkout, 'Makefile'));
-    for (const name of ['install-native-service.py', 'install-restart-helper.py', 'nookframe.service', 'nookframe-restart.service']) {
-      cpSync(resolve('scripts', name), join(checkout, 'scripts', name));
-    }
-    writeFileSync(join(checkout, '.local/start'), 'export NOOKFRAME_PI_MODE=existing\n');
-    writeFileSync(join(bin, 'systemctl'), `#!/bin/bash
-set -eu
-[[ $1 == --user ]]
-echo "\${*:2}" >> "$CALLS"
-case "$2" in
-  show)
-    if [[ \${OTHER_UNIT:-} || -f "$UNIT" ]]; then
-      printf 'LoadState=loaded\\nFragmentPath=%s\\n' "\${OTHER_UNIT:-$UNIT}"
-    else
-      printf 'LoadState=not-found\\nFragmentPath=\\n'
-    fi ;;
-  daemon-reload) test -f "$UNIT" ;;
-  enable) [[ $3 == --now && $4 == nookframe.service ]] ;;
-  *) exit 2 ;;
-esac
-`, { mode: 0o700 });
-    const env = { ...process.env, PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH}`, XDG_CONFIG_HOME: config, UNIT: unit, CALLS: log };
-    const install = (otherUnit = '') => spawnSync('make', ['install-native-service'], {
-      cwd: checkout, env: { ...env, OTHER_UNIT: otherUnit }, encoding: 'utf8', timeout: 5000,
-    });
-    const unbuilt = install();
-    assert.notEqual(unbuilt.status, 0);
-    assert.match(unbuilt.stderr, /Run make install-native first/);
-    assert.equal(existsSync(log), false);
-    writeFileSync(join(checkout, 'dist/server/main.js'), '');
-
-    const elsewhere = install(join(dir, 'another', 'nookframe.service'));
-    assert.notEqual(elsewhere.status, 0);
-    assert.match(elsewhere.stderr, /Existing nookframe.service left unchanged/);
-    assert.equal(existsSync(unit), false);
-    assert.equal(existsSync(helper), false);
-
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const result = install();
+  for (const kind of ['fresh', 'wrapper', 'direct']) {
+    const migrate = kind !== 'fresh';
+    const dir = mkdtempSync(join(tmpdir(), 'native-install-'));
+    const checkout = join(dir, 'checkout');
+    const scripts = join(checkout, 'scripts');
+    const data = join(dir, 'data');
+    const state = join(dir, 'state');
+    const config = join(dir, 'config');
+    const home = join(data, 'nookframe');
+    const unit = join(config, 'systemd/user/nookframe.service');
+    const legacy = join(checkout, '.local/start');
+    try {
+      mkdirSync(scripts, { recursive: true });
+      mkdirSync(dirname(unit), { recursive: true });
+      for (const file of ['nookframe.service', 'install-native-service.py', 'install-native.sh']) {
+        cpSync(resolve('scripts', file), join(scripts, file));
+      }
+      const fake = (file: string, body: string) => writeFileSync(join(dir, file), `#!/bin/bash\nset -eu\n${body}\n`, { mode: 0o700 });
+      fake('npm', '[[ $1 == --version ]]; echo 11.0.0');
+      writeFileSync(join(scripts, 'stage-native-release.sh'), 'mkdir -p "$2/test"; printf "%s\\n" "$2/test"\n');
+      fake('systemctl', `case "$2:\${6:-}" in
+        show:--value)
+          case "$5" in
+            WorkingDirectory) echo "$INSTALL" ;;
+            MainPID) echo 0 ;;
+            *) echo 'argv[]=/bin/bash ./start ;' ;;
+          esac ;;
+        show:*) if [[ -f $UNIT ]]; then
+            printf 'LoadState=loaded\\nActiveState=inactive\\nFragmentPath=%s\\n' "$UNIT"
+            if [[ $KIND == direct ]]; then
+              printf 'WorkingDirectory=!/home/test\\nExecStart={ path=%s/.local/start ; argv[]=%s/.local/start ; }\\n' "$PWD" "$PWD"
+            else
+              printf 'WorkingDirectory=%s\\nExecStart={ path=/bin/bash ; argv[]=/bin/bash .local/start ; }\\n' "$PWD"
+            fi
+          else echo LoadState=not-found; fi ;;
+        daemon-reload:*|enable:*|start:*) ;;
+        *) exit 2 ;;
+      esac`);
+      const env = { ...process.env, PATH: `${dir}:${dirname(process.execPath)}:${process.env.PATH}`, XDG_CONFIG_HOME: config,
+        XDG_DATA_HOME: data, XDG_STATE_HOME: state, UNIT: unit, INSTALL: home, KIND: kind, NOOKFRAME_TMUX_SOCKET: '' };
+      const run = (...args: string[]) => spawnSync('python3', ['scripts/install-native-service.py', ...args], {
+        cwd: checkout, env, encoding: 'utf8', timeout: 10000,
+      });
+      if (migrate) {
+        mkdirSync(dirname(legacy));
+        const cd = kind === 'direct' ? 'cd -- "$(dirname -- "$0")/.."' : `cd -- ${checkout}`;
+        writeFileSync(legacy, `#!/bin/bash\n${cd}\nexport STATE_DIR="$PWD/.local/state"\nexec node dist/server/main.js\n`);
+        if (kind === 'direct') {
+          writeFileSync(join(dir, 'external.service'), '# previous unit\n');
+          symlinkSync(join(dir, 'external.service'), unit);
+        } else {
+          writeFileSync(unit, '# previous unit\n');
+        }
+        assert.match(run('--isolated').stderr, /Existing unit left unchanged/);
+        assert.equal(readFileSync(unit, 'utf8'), '# previous unit\n');
+      }
+      const result = migrate ? run('--migrate') : run('--isolated');
       assert.equal(result.status, 0, result.stderr);
-    }
-    const contents = readFileSync(unit, 'utf8');
-    assert.ok(contents.includes(`WorkingDirectory=${checkout.replaceAll('%', '%%')}\n`));
-    assert.ok(contents.includes(`Environment="PATH=${dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin"`));
-    assert.match(contents, /ExecStart=\/bin\/bash \.local\/start\nRestart=on-failure/);
-    assert.match(contents, /WantedBy=default.target/);
-    assert.ok(readFileSync(helper, 'utf8').includes(`WorkingDirectory=${checkout.replaceAll('%', '%%')}\n`));
-    assert.equal(readFileSync(log, 'utf8').match(/^enable --now nookframe\.service$/gm)?.length, 2);
-
-    const custom = `${contents}\n# custom unit\n`;
-    writeFileSync(unit, custom);
-    const result = install();
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /Existing unit left unchanged/);
-    assert.equal(readFileSync(unit, 'utf8'), custom);
-    assert.equal(readFileSync(log, 'utf8').match(/^enable --now nookframe\.service$/gm)?.length, 2);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+      assert.equal(readlinkSync(join(home, 'current')), join(home, 'releases/test'));
+      assert.ok(readFileSync(unit, 'utf8').includes(`WorkingDirectory=${home}\n`));
+      const launcher = readFileSync(join(home, 'start'), 'utf8');
+      assert.ok(launcher.includes(`cd -- ${join(home, 'current')}\n`));
+      if (migrate) {
+        assert.match(launcher, /\$legacy_dir\/\.local\/state/);
+        assert.equal(readFileSync(`${unit}.checkout-backup`, 'utf8'), '# previous unit\n');
+        assert.equal(existsSync(legacy), true);
+        if (kind === 'direct') {
+          assert.equal(readlinkSync(`${unit}.checkout-backup`), join(dir, 'external.service'));
+          assert.equal(readFileSync(join(dir, 'external.service'), 'utf8'), '# previous unit\n');
+        }
+      } else {
+        assert.ok(launcher.includes(join(state, 'nookframe/state')));
+        assert.equal(existsSync(join(state, 'nookframe/access-token')), true);
+        assert.equal(existsSync(legacy), false);
+      }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   }
 });
