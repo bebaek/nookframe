@@ -587,9 +587,8 @@ to the user; the callback exchanges/stores credentials without exposing them in
 chat. Enter the one-time Google web OAuth client configuration privately with
 `mailctl oauth configure` in Terminal. Nothing connects or syncs by default.
 
-Start with one account, then opt into persistent retry jobs with
-`mailctl jobs enable ALIAS`; inspect or pause them with `jobs status` / `jobs pause`.
-Jobs use error-specific cooldowns and index local mail after failed downloads too.
+To automate Gmail sync, configure a [scheduled command job](docs/command-jobs.md)
+for `mailctl run-due ALIAS`. Mail retry and indexing policy stays in `mailctl`.
 `mailctl index ALIAS` makes existing downloads searchable without contacting Google.
 Search and read commands return bounded, explicitly untrusted email data with
 freshness and partial-index markers. IMAP never sends remote flag updates,
@@ -700,10 +699,10 @@ removed. Multiple servers may share the profile, but concurrent access to the
 same conversation is not coordinated, and an idle server can retain stale state.
 See [thread ownership and multitasking](docs/session-concurrency.md).
 
-Background jobs are in progress: the [jobs CLI](docs/scheduled-jobs.md) supports
-opt-in manual read-only runs, history, cancellation, and same-thread continuation.
-Interactive agents can manage jobs through the chat skill, with plain-text
-confirmation and the CLI as fallback. Automatic scheduling is not implemented yet.
+[Scheduled command jobs](docs/command-jobs.md) use user-provided definitions and
+can save output or send a notification. [Background agent jobs](docs/scheduled-jobs.md)
+are separate and support manual read-only runs, history, cancellation, and
+same-thread continuation.
 
 Only `/workspace` and `/data` persist; bake additional installed software into
 `Containerfile`.

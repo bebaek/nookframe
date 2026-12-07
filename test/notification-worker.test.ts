@@ -30,16 +30,18 @@ async function fixture(userAgent = 'Mozilla/5.0 (X11; Linux x86_64; rv:155.0) Ge
   return { emit, client, calls, notifications, clients: scope.clients };
 }
 
-test('Inbox Review push is generic and opens the review without touching chat tabs', async () => {
+test('command notifications open only supported local destinations; old mail alerts open home', async () => {
   const f = await fixture();
-  await f.emit('push', { data: { json: () => ({ type: 'inbox-review', subject: 'Private subject', summary: 'Private summary' }) } });
-  const [alert] = f.notifications;
-  assert.equal(alert.title, 'New mail in Inbox Review');
-  assert.equal(alert.body, 'Open Nookframe to review.');
-  assert.equal(alert.data.inboxReview, true);
-  assert.doesNotMatch(JSON.stringify(alert), /Private/);
-  await f.emit('notificationclick', { notification: alert });
-  assert.deepEqual(f.calls, ['/#mail-urgency']);
+  for (const [target, expected] of [['/#terminal', '/#terminal'], ['/#thread=example.jsonl', '/#thread=example.jsonl'], ['//other.example', '/']]) {
+    await f.emit('push', { data: { json: () => ({ type: 'command-run', target, summary: 'Private output' }) } });
+    const alert = f.notifications.at(-1);
+    assert.equal(alert.title, 'Nookframe job finished');
+    assert.doesNotMatch(JSON.stringify(alert), /Private/);
+    await f.emit('notificationclick', { notification: alert });
+    assert.equal(f.calls.at(-1), expected);
+  }
+  await f.emit('notificationclick', { notification: { close() {}, data: { inboxReview: true } } });
+  assert.equal(f.calls.at(-1), '/');
 });
 
 test('Firefox Android opens the exact push URL without attempting tab reuse', async () => {

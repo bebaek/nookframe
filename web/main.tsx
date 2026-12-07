@@ -20,7 +20,7 @@ import { MessageContent, ResponseImages } from './MessageContent';
 import { userAttachments, UserMessageContent } from './UserMessageContent';
 import { htmlArtifact, HtmlPreviewPane, publishedHtmlArtifacts, type HtmlArtifact } from './HtmlPreview';
 import { PhotoPicker, PhotoPreviews, type DraftPhoto } from './Photos';
-import { MailUrgencyReview } from './MailUrgencyReview';
+import { CommandPreview } from './CommandPreview';
 const TerminalPane = lazy(() => import('./TerminalPane').then(module => ({ default: module.TerminalPane })));
 const viewShortcut = { 'aria-keyshortcuts': 'Control+Shift+Enter Meta+Shift+Enter', title: 'Switch views: Ctrl+Shift+Enter / ⌘+Shift+Enter' };
 
@@ -67,6 +67,7 @@ function App() {
   const [pending, setPending] = useState(false);
   const [tab, setTab] = useState<'chat' | 'terminal' | 'preview'>('chat');
   const [terminalOpened, setTerminalOpened] = useState(false);
+  const [commandPreview, setCommandPreview] = useState<string>();
   const [previewByThread, setPreviewByThread] = useState<Record<string, string>>({});
   const htmlArtifacts = useMemo(() => {
     const artifacts = new Map<string, HtmlArtifact>();
@@ -85,8 +86,16 @@ function App() {
   }, [state?.messages]);
   const selectedPreview = htmlArtifacts.find(artifact => artifact.downloadUrl === previewByThread[state?.threadId ?? '']);
   const previewTab = useRef<HTMLButtonElement>(null);
+  function clearJobDestination() {
+    setCommandPreview(undefined);
+    if (location.hash === '#terminal' || location.hash.startsWith('#command-run=')) {
+      const thread = activeThread.current;
+      history.replaceState(null, '', `${location.pathname}${location.search}${thread ? `#thread=${encodeURIComponent(thread)}` : ''}`);
+    }
+  }
   function openPreview(artifact: HtmlArtifact) {
     if (!state?.threadId) return;
+    clearJobDestination();
     setPreviewByThread(current => ({ ...current, [state.threadId]: artifact.downloadUrl }));
     if (tab !== 'preview') {
       setTab('preview');
@@ -114,6 +123,7 @@ function App() {
   const sent = useRef<{ id: string; type: string; text?: string; threadId: string; photos?: string[]; decision?: string } | null>(null);
   function rememberSelection(threadId: string) {
     activeThread.current = threadId;
+    if (location.hash === '#terminal' || location.hash.startsWith('#command-run=')) return;
     const hash = threadId ? `#thread=${encodeURIComponent(threadId)}` : '';
     history.replaceState(null, '', `${location.pathname}${location.search}${hash}`);
   }
@@ -405,24 +415,20 @@ function App() {
 
   useEffect(() => {
     if (!signedIn || checkingAuth) return;
-    const openMailReview = () => {
-      if (location.hash !== '#mail-urgency') return;
-      document.getElementById('workspace-controls')?.showPopover();
-      const review = document.getElementById('mail-urgency');
-      if (review instanceof HTMLDetailsElement) {
-        review.open = true;
-        review.scrollIntoView({ block: 'nearest' });
-      }
+    const openDestination = () => {
+      if (location.hash === '#terminal') { setTerminalOpened(true); setTab('terminal'); return; }
+      const id = /^#command-run=([a-f0-9-]{36})$/.exec(location.hash)?.[1];
+      if (id) { setCommandPreview(id); setTab('preview'); }
     };
-    openMailReview();
-    window.addEventListener('hashchange', openMailReview);
-    return () => window.removeEventListener('hashchange', openMailReview);
+    openDestination();
+    window.addEventListener('hashchange', openDestination);
+    return () => window.removeEventListener('hashchange', openDestination);
   }, [signedIn, checkingAuth]);
 
   return <div className={`app${reading.hidden ? ' mobile-reading' : ''}`}>
     <header><h1><span>Nookframe</span></h1>
       {signedIn && <nav className="tabs" role="tablist" aria-label="Workspace views">
-        <button type="button" role="tab" aria-selected={tab === 'chat'} {...viewShortcut} onClick={() => setTab('chat')}>Chat</button>
+        <button type="button" role="tab" aria-selected={tab === 'chat'} {...viewShortcut} onClick={() => { clearJobDestination(); setTab('chat'); }}>Chat</button>
         <button ref={terminalTab} type="button" role="tab" aria-selected={tab === 'terminal'} {...viewShortcut} onClick={() => { setTerminalOpened(true); setTab('terminal'); }}>Terminal</button>
         <button ref={previewTab} id="html-preview-tab" type="button" role="tab" aria-selected={tab === 'preview'} aria-controls="html-preview-pane" onClick={() => setTab('preview')}>Preview</button>
       </nav>}
@@ -445,7 +451,6 @@ function App() {
         {attention.available ? <details className="notification-help"><summary>About delivery</summary><p>Background push works even with the page closed. Delivery requires internet and browser background access. If push is unavailable, keep this page open and connected.</p></details> : <p className="notification-help">Browser notifications are unavailable here.</p>}
         {attention.status && <p role="status">{attention.status}</p>}
       </section>
-      <MailUrgencyReview pushEnabled={attention.enabled} />
       {state && <section className="thread-picker">
         <ThreadSearch threads={state.threads} disabled={!connected || pending || uploading || state.threadChanging} select={id => command('switch_thread', undefined, id)} />
         <ThreadSelect threads={state.threads} selected={state.threadId} unread={unread}
@@ -509,7 +514,8 @@ function App() {
       }} aria-label="Message" aria-keyshortcuts="Control+Enter Meta+Enter" title="Focus message: Ctrl+Enter / ⌘+Enter" placeholder="Message pi…" value={draft} maxLength={32000} onChange={e => { inputHistory.reset(); setDrafts(current => ({ ...current, [state?.threadId ?? '']: e.target.value })); }} readOnly={composerReadOnly} rows={1} /><div className="actions">{(state?.busy || state?.backgroundRun) ? <button key="stop" type="button" disabled={!connected || pending || state?.backgroundRun?.stopping} onClick={() => command('stop')}>{state?.backgroundRun?.stopping ? 'Stopping…' : 'Stop'}</button> : <button key="send" type="submit" disabled={!canSend}>Send</button>}</div></form></footer>
       </section>
       {terminalOpened && <Suspense fallback={<p hidden={tab !== 'terminal'}>Opening terminal…</p>}><TerminalPane visible={tab === 'terminal'} /></Suspense>}
-      <HtmlPreviewPane artifacts={htmlArtifacts} selected={selectedPreview} select={openPreview} visible={tab === 'preview'} />
+      {commandPreview && tab === 'preview' && <CommandPreview key={commandPreview} runId={commandPreview} close={clearJobDestination} />}
+      <HtmlPreviewPane artifacts={htmlArtifacts} selected={selectedPreview} select={openPreview} visible={tab === 'preview' && !commandPreview} />
     </>}
   </div>;
 }

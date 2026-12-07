@@ -7,16 +7,6 @@ import { indexTimeout } from './index-policy.js';
 import { nextMailWork, indexRetryPlan, retryPlan } from './jobs.js';
 import { mailLog, mailAttemptId, safeMailError, type MailLog } from './logging.js';
 import { classifyFailure, diagnosticErrorCode, type Diagnostic } from './diagnostics.js';
-import { MailUrgency } from './urgency.js';
-import { createPiUrgencyClassifier } from './urgency-pi.js';
-
-async function reviewUrgency(store: MailStore, id: string, run: typeof privateCommand, log: MailLog) {
-  const classify = createPiUrgencyClassifier(process.env.NOOKFRAME_MAIL_PI_DIR || process.env.PI_CODING_AGENT_DIR);
-  try { await new MailUrgency(store, run, Date.now, classify).check(id); }
-  catch (error) {
-    if (!(error instanceof MailError && error.code === 'MAIL_BUSY')) log('mail.urgency.failed', { accountId: id }, 'warn');
-  }
-}
 
 export class MailCommandError extends MailError {
   constructor(readonly diagnostic: Diagnostic) { super(diagnosticErrorCode(diagnostic.category)); }
@@ -41,7 +31,7 @@ export function privateCommand(file: string, args: string[], env: NodeJS.Process
     deadline.unref();
   });
 }
-export async function syncMail(store: MailStore, name?: string, scheduled = false, progress?: (account: string, state: SyncStatus) => void, run: typeof privateCommand = privateCommand, log: MailLog = mailLog) {
+export async function syncMail(store: MailStore, name?: string, scheduled = false, progress?: (account: string, state: SyncStatus) => void, run: typeof privateCommand = privateCommand, log: MailLog = mailLog, explicitlyInvoked = false) {
   if (name) alias(name);
   const accounts = name ? [store.account(name)] : store.accounts();
   const results: Array<({ account: string } & SyncStatus) | { account: string; status: 'busy'; error: string }> = [];
@@ -54,7 +44,7 @@ export async function syncMail(store: MailStore, name?: string, scheduled = fals
       const previous = store.status(account.alias);
       // Re-read opt-in state immediately before each account: pausing a queued
       // account does not wait for the currently running account to finish.
-      if (scheduled && (!account.polling || nextMailWork(previous, store.indexStatus(account.alias)) !== 'sync')) {
+      if (scheduled && ((!account.polling && !explicitlyInvoked) || nextMailWork(previous, store.indexStatus(account.alias)) !== 'sync')) {
         log('mail.job.skipped', { ...fields, reason: account.polling ? 'not_due' : 'paused' }); return;
       }
       log('mail.job.started', fields);
@@ -121,7 +111,6 @@ export async function syncMail(store: MailStore, name?: string, scheduled = fals
         errorCode: state.error ? safeMailError({ code: state.error }, 'SYNC_FAILED') : undefined,
         nextRetryAt: plan.nextRetryAt, indexNextRetryAt: indexRetryPlan(store.indexStatus(account.alias)).nextRetryAt,
         indexDeferred: !!state.indexDeferred, downloadCompleted: !!state.downloadCompletedAt }, state.status === 'ok' ? 'info' : 'warn');
-      if (state.status === 'ok' && !state.indexDeferred) await reviewUrgency(store, account.alias, run, log);
       results.push({ account: store.accountLabel(account.alias), ...state });
       });
     } catch (error) {
@@ -154,13 +143,13 @@ async function indexUnlocked(store: MailStore, account: Account, run: typeof pri
   } finally { state.completedAt = new Date().toISOString(); store.write(path, state); }
   return state;
 }
-export async function indexMail(store: MailStore, name: string, run: typeof privateCommand = privateCommand, scheduled = false, log: MailLog = mailLog) {
+export async function indexMail(store: MailStore, name: string, run: typeof privateCommand = privateCommand, scheduled = false, log: MailLog = mailLog, explicitlyInvoked = false) {
   const started = Date.now();
   const fields = { accountId: store.accountId(name), attemptId: mailAttemptId(), work: 'index' as const, scheduled };
   try {
     return await store.withAccountSyncLock(name, async () => {
       const account = store.account(name), sync = store.status(name);
-      if (scheduled && (!account.polling || nextMailWork(sync, store.indexStatus(name)) !== 'index')) {
+      if (scheduled && ((!account.polling && !explicitlyInvoked) || nextMailWork(sync, store.indexStatus(name)) !== 'index')) {
         log('mail.job.skipped', { ...fields, reason: account.polling ? 'not_due' : 'paused' });
         return { account: store.accountLabel(name), skipped: true };
       }
@@ -169,9 +158,6 @@ export async function indexMail(store: MailStore, name: string, run: typeof priv
       const state = await indexUnlocked(store, account, run, sync?.downloadCompletedAt);
       log('mail.job.succeeded', { ...fields, durationMs: Date.now() - started, failures: state.failures,
         nextRetryAt: indexRetryPlan(state).nextRetryAt });
-      if (state.completeThrough && (sync?.status === 'ok' || (sync?.status === 'failed' && sync.phase === 'index'))) {
-        await reviewUrgency(store, account.alias, run, log);
-      }
       return { account: store.accountLabel(name), index: state, partial: !state.completeThrough };
     });
   } catch (error) {

@@ -2,15 +2,16 @@ import { test } from 'node:test';
 import { request } from 'node:http';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { WebSocket } from 'ws';
 import { Workspace, type Agent } from '../server/workspace.js';
 import { createApp } from '../server/http.js';
 import type { ServerMessage } from '../shared/protocol.js';
-import { MailUrgency } from '../mail/urgency.js';
-import { MailStore } from '../mail/store.js';
+import { CommandStore } from '../server/jobs/command-store.js';
 
 test('local access bootstraps cookie auth and rejects foreign HTTP and WebSocket hosts', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'nookframe-local-'));
@@ -122,44 +123,58 @@ test('OpenAI quota requires a same-origin browser session and is never cached', 
   } finally { await app.close(); await workspace.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('mail urgency review is private and mutations require an allowed origin', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'nookframe-urgency-http-'));
+test('command job API protects mutations and serves saved output strictly as private plain text', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nookframe-command-http-'));
   const workspace = new Workspace({ onEvent() { return () => {}; }, async stop() {} } as unknown as Agent, dir);
-  const store = new MailStore(join(dir, 'mail'));
-  store.saveAccount({ alias: 'fixture', provider: 'gmail', email: 'fixture@example.test', polling: true,
-    oauth: { clientId: 'fixture', refreshToken: 'test-token-must-not-be-returned', accessToken: 'fixture', expiresAt: 0 } });
+  const commandStore = new CommandStore(join(dir, 'command-jobs'));
   const origin = 'http://localhost:3000', token = 'u'.repeat(64);
-  const app = createApp(workspace, { token, origin, webDir: resolve('dist/web'), mailUrgency: new MailUrgency(store, async () => '[]') });
+  const app = createApp(workspace, { token, origin, webDir: resolve('dist/web'), commandStore });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const address = app.server.address(); assert.ok(address && typeof address !== 'string');
-  const base = `http://127.0.0.1:${address.port}`, url = `${base}/api/mail/urgency`;
+  const base = `http://127.0.0.1:${address.port}`, url = `${base}/api/jobs/commands`;
   try {
-    const preview = `${url}/gmail/fixture/0000000000000000/preview`;
+    const definition = { name: 'Report', executable: process.execPath, args: [], timeoutSeconds: 5,
+      schedule: { kind: 'interval', seconds: 60 }, presentation: { kind: 'preview' }, postRun: { saveStdout: true } };
+    const request = { method: 'POST', body: JSON.stringify(definition) };
+    const json = { 'Content-Type': 'application/json' };
+    const bearer = { Authorization: `Bearer ${token}`, ...json };
     assert.equal((await fetch(url)).status, 401);
-    assert.equal((await fetch(preview)).status, 401);
-    assert.equal((await fetch(`${url}/enable`, { method: 'POST', headers: { Origin: origin } })).status, 401);
-    const login = await fetch(`${base}/auth/login`, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+    assert.equal((await fetch(url, { ...request, headers: { ...bearer, Origin: 'https://foreign.example' } })).status, 403);
+    const login = await fetch(`${base}/auth/login`, { method: 'POST', headers: { Origin: origin, ...json }, body: JSON.stringify({ token }) });
     const Cookie = login.headers.get('set-cookie')!.split(';')[0];
-    const headers = { Cookie, Origin: origin };
-    const response = await fetch(url, { headers });
-    assert.equal(response.headers.get('cache-control'), 'no-store');
-    const body = await response.text();
-    assert.doesNotMatch(body, /test-token-must-not-be-returned|fixture@example\.test/);
-    assert.deepEqual(JSON.parse(body), { enabled: false, accounts: [] });
-    assert.equal((await fetch(url, { headers: { Cookie, Origin: 'https://foreign.example' } })).status, 403);
-    assert.equal((await fetch(`${url}/enable`, { headers })).status, 405);
-    assert.equal((await fetch(`${url}/enable`, { method: 'POST', headers: { Cookie } })).status, 403);
-    assert.equal((await fetch(`${url}/enable`, { method: 'POST', headers })).status, 204);
-    const enabled = await (await fetch(url, { headers })).json();
-    assert.equal(enabled.enabled, true);
-    assert.deepEqual(enabled.accounts.map(({ alias }: { alias: string }) => alias), ['fixture']);
-    assert.equal((await fetch(preview, { headers: { Cookie, Origin: 'https://foreign.example' } })).status, 403);
-    const missing = await fetch(preview, { headers });
-    assert.equal(missing.status, 404);
-    assert.equal(missing.headers.get('cache-control'), 'no-store');
-    assert.equal((await fetch(`${url}/disable`, { method: 'POST', headers })).status, 204);
-  } finally { await app.close(); await workspace.close(); rmSync(dir, { recursive: true, force: true }); }
+    assert.equal((await fetch(url, { ...request, headers: { Cookie, ...json } })).status, 403);
+    const retention = `${url}/retention`;
+    assert.equal((await fetch(retention)).status, 401);
+    const policy = { routineDays: 7, otherDays: 90, routineOutcomes: ['not_due'] };
+    assert.deepEqual(await (await fetch(`${retention}/preview`, { method: 'POST', headers: bearer, body: JSON.stringify({ policy }) })).json(), { eligible: 0 });
+    assert.deepEqual(await (await fetch(retention, { headers: bearer })).json(), { revision: 0, policy: null });
+    const writePolicy = { method: 'PATCH', body: JSON.stringify({ revision: 0, policy }) };
+    assert.equal((await fetch(retention, { ...writePolicy, headers: { Cookie, ...json } })).status, 403);
+    assert.deepEqual(await (await fetch(retention, { ...writePolicy, headers: bearer })).json(), { revision: 1, policy });
+    assert.equal((await fetch(retention, { ...writePolicy, headers: bearer })).status, 409);
+    const created = await fetch(url, { ...request, headers: bearer });
+    assert.equal(created.status, 201);
+    const job = await created.json(); assert.equal(job.enabled, false);
+    const tokenFile = join(dir, 'token');
+    writeFileSync(tokenFile, token, { mode: 0o600 });
+    const cli = await promisify(execFile)(process.execPath, [resolve('dist/server/jobs/cli.js'), 'jobs', 'commands', 'show', job.id], {
+      env: { ...process.env, NOOKFRAME_COMMAND_JOBS_ORIGIN: base, NOOKFRAME_COMMAND_JOBS_TOKEN_FILE: tokenFile },
+    });
+    assert.equal(JSON.parse(cli.stdout).id, job.id);
+    const queued = await fetch(`${url}/${job.id}/run`, { method: 'POST', headers: bearer,
+      body: JSON.stringify({ revision: job.revision, requestId: '00000000-0000-4000-a000-000000000001' }) });
+    assert.equal(queued.status, 202);
+    const run = commandStore.tick()!;
+    commandStore.finish(run, 'succeeded', 0, '<script>not markup</script>', false, false);
+    const output = `${url}/runs/${run.id}/output`;
+    assert.equal((await fetch(output)).status, 401);
+    const report = await fetch(output, { headers: { Cookie } });
+    assert.equal(report.headers.get('content-type'), 'text/plain; charset=utf-8');
+    assert.equal(report.headers.get('cache-control'), 'no-store');
+    assert.equal(await report.text(), '<script>not markup</script>');
+    assert.equal((await fetch(`${base}/api/mail/urgency`)).status, 404);
+  } finally { await app.close(); commandStore.close(); await workspace.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
 function inbox(ws: WebSocket) {

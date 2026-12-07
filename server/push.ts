@@ -16,13 +16,7 @@ export function validateSubscription(value: unknown): PushSubscription {
   return { endpoint: url.href, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } };
 }
 
-type MailPreference = { since: number; timezone: string; attempted: Record<string, number> };
-type Saved = { keys: { publicKey: string; privateKey: string }; subscriptions: Record<string, PushSubscription>; summaries?: Record<string, boolean>; mail?: Record<string, MailPreference> };
-export interface MailPushCandidate { key: string; reviewedAt: number }
-const quietHours = (now: number, timezone: string) => {
-  const hour = Number(new Intl.DateTimeFormat('en', { timeZone: timezone, hour: 'numeric', hourCycle: 'h23' }).format(now));
-  return hour >= 22 || hour < 7;
-};
+type Saved = { keys: { publicKey: string; privateKey: string }; subscriptions: Record<string, PushSubscription>; summaries?: Record<string, boolean>; mail?: Record<string, unknown> }; // Preserve old preferences for rollback.
 export class PushNotifications {
   private saved: Saved;
   private file: string;
@@ -87,42 +81,19 @@ export class PushNotifications {
       } finally { this.pending.delete(id); }
     }
   }
-  get hasMailRecipients() { return Object.keys(this.saved.mail ?? {}).some(id => this.valid(id) && this.has(id)); }
-  mailEnabled(session: string) { return this.has(session) && !!this.saved.mail?.[session]; }
-  setMail(session: string, enabled: boolean, timezone: unknown, now = Date.now()) {
-    if (!enabled) {
-      if (this.saved.mail) delete this.saved.mail[session];
-    } else {
-      if (!this.has(session) || typeof timezone !== 'string' || timezone.length > 64) throw new Error('Mail push unavailable');
-      const zone = new Intl.DateTimeFormat('en', { timeZone: timezone }).resolvedOptions().timeZone;
-      const previous = this.saved.mail?.[session];
-      (this.saved.mail ??= {})[session] = { since: previous?.since ?? now, attempted: previous?.attempted ?? {}, timezone: zone };
-    }
-    this.save();
-  }
-  async notifyMail(candidates: MailPushCandidate[], clock = Date.now) {
-    const fresh = (item: MailPushCandidate, now: number) => item.reviewedAt <= now && item.reviewedAt >= now - 119_000;
-    for (const [id, subscription] of Object.entries(this.saved.subscriptions)) {
-      const pref = this.saved.mail?.[id], now = clock();
-      if (!pref || !this.valid(id) || this.saved.subscriptions[id] !== subscription) continue;
-      const batch = candidates.filter(item => item.reviewedAt > pref.since && fresh(item, now) && !pref.attempted[item.key]);
-      if (!batch.length) continue;
-      // Persist before dispatch. Quiet-hour events are dropped, not queued.
-      // Keep deduplication even if the push service accepts but the response is lost.
-      pref.attempted = Object.fromEntries(Object.entries(pref.attempted).filter(([, at]) => at > now - 86_400_000));
-      for (const item of batch) pref.attempted[item.key] = now;
-      this.save();
-      const expires = Math.max(...batch.map(item => item.reviewedAt)) + 120_000;
-      const ttl = Math.min(120, Math.floor((expires - clock()) / 1000));
-      if (ttl < 1 || quietHours(now, pref.timezone) || batch.every(item => quietHours(item.reviewedAt, pref.timezone))) continue;
+  async notifyCommand(target: string): Promise<'sent' | 'failed' | 'unavailable'> {
+    const deliveries = await Promise.all(Object.entries(this.saved.subscriptions).filter(([id]) => this.valid(id)).map(async ([id, subscription]) => {
       try {
-        await this.send(subscription, JSON.stringify({ type: 'inbox-review' }), {
-          vapidDetails: { subject: this.subject, ...this.saved.keys }, TTL: ttl, timeout: 10000,
+        await this.send(subscription, JSON.stringify({ type: 'command-run', target }), {
+          vapidDetails: { subject: this.subject, ...this.saved.keys }, TTL: 3600, timeout: 5000,
         });
+        return true;
       } catch (error) {
         if ([404, 410].includes((error as { statusCode?: number }).statusCode ?? 0) && this.saved.subscriptions[id] === subscription) this.remove(id);
+        return false;
       }
-    }
+    }));
+    return deliveries.length === 0 ? 'unavailable' : deliveries.every(Boolean) ? 'sent' : 'failed';
   }
   private save() {
     const temporary = `${this.file}.${randomBytes(8).toString('hex')}.tmp`;

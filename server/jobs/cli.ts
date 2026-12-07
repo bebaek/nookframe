@@ -20,6 +20,10 @@ const usage = 'Usage: nookframe jobs status | list | show ID | create --file FIL
 async function main() {
   const [group, command, ...args] = process.argv.slice(2);
   if (group !== 'jobs') throw new Error(usage);
+  if (command === 'commands') {
+    const { commandCli } = await import('./command-cli.js');
+    return commandCli(args, readInput);
+  }
   const store = new JobStore(resolve(process.env.NOOKFRAME_JOBS_DIR ?? join(process.env.STATE_DIR ?? '.local/state', 'jobs')));
   let result: unknown;
   if (command === 'status' && !args.length) result = {

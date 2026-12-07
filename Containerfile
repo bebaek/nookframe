@@ -45,6 +45,7 @@ COPY --from=build /app/dist ./dist
 COPY --chmod=0644 package.json LICENSE ./
 COPY skills ./skills
 COPY --chmod=0644 mail/README.md ./docs/mail.md
+COPY --chmod=0644 docs/command-jobs.md ./docs/command-jobs.md
 COPY --chmod=0755 scripts/mailctl /usr/local/bin/mailctl
 COPY --chmod=0755 scripts/imagectl /usr/local/bin/imagectl
 COPY --chmod=0755 scripts/filectl /usr/local/bin/filectl

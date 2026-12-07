@@ -18,7 +18,12 @@ export function validateInput(value: unknown): JobInput {
   for (const key of ['name', 'prompt']) if (typeof v[key] !== 'string' || !(v[key] as string).trim() || (v[key] as string).length > (key === 'name' ? 200 : 20000)) throw new Error(`Invalid ${key}`);
   if (!['always', 'attention'].includes(String(v.notify))) throw new Error('notify must be always or attention');
   if (!Number.isInteger(v.timeoutSeconds) || Number(v.timeoutSeconds) < 10 || Number(v.timeoutSeconds) > 3600) throw new Error('timeoutSeconds must be 10..3600');
-  const s = v.schedule as Record<string, unknown> | undefined;
+  validateSchedule(v.schedule);
+  return structuredClone(v) as unknown as JobInput;
+}
+
+export function validateSchedule(value: unknown): Schedule {
+  const s = value as Record<string, unknown> | undefined;
   if (!s || typeof s !== 'object' || Array.isArray(s)) throw new Error('Invalid schedule');
   if (s.kind === 'once') {
     if (Object.keys(s).some(k => !['kind', 'at'].includes(k)) || typeof s.at !== 'string' || !/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{3})?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$/.test(s.at) || !Number.isFinite(Date.parse(s.at))) throw new Error('once requires an ISO datetime with timezone');
@@ -30,7 +35,7 @@ export function validateInput(value: unknown): JobInput {
     new Intl.DateTimeFormat('en', { timeZone: s.timezone }).format();
     if (!Array.isArray(s.days) || !s.days.length || s.days.some(d => !Number.isInteger(d) || d < 0 || d > 6) || new Set(s.days).size !== s.days.length) throw new Error('days must be unique weekdays 0 (Sunday)..6');
   } else throw new Error('Schedule kind must be once or weekly');
-  return structuredClone(v) as unknown as JobInput;
+  return structuredClone(s) as Schedule;
 }
 
 // All readers and writers participate in the same shared-directory lock. Atomic

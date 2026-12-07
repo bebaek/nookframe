@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { ConfirmedRpcClient, backgroundArgs } from './jobs/agent.js';
 import { JobStore, activeRun } from './jobs/store.js';
 import { JobRunner } from './jobs/runner.js';
+import { CommandStore } from './jobs/command-store.js';
+import { CommandRunner } from './jobs/command-runner.js';
 import { Workspace } from './workspace.js';
 import { Workspaces } from './workspaces.js';
 import { createApp } from './http.js';
@@ -16,10 +18,7 @@ import { ModelOperations, newThreadModel, selectThreadModel } from './model-oper
 import { TerminalSession, terminalSocketPath } from './terminal.js';
 import { ThreadStore } from './threads.js';
 import { mailRuntime } from '../mail/runtime.js';
-import { ZohoMail, zohoRuntime } from '../mail/zoho.js';
-import { createPiUrgencyClassifier } from '../mail/urgency-pi.js';
-import { mailLog } from '../mail/logging.js';
-import { MailScheduler } from '../mail/scheduler.js';
+import { ZohoMail } from '../mail/zoho.js';
 import { contactsRuntime } from '../contacts/runtime.js';
 import { calendarRuntime } from '../calendar/runtime.js';
 import { allowedBrowserOrigins } from './origins.js';
@@ -29,8 +28,6 @@ import { clientContextCommand } from './client-context-extension.js';
 import { PresenceStore } from './agent-presence.js';
 import { explainModel } from './operations.js';
 import { createOpenAIQuotaReader } from './openai-quota.js';
-import { MailUrgency } from '../mail/urgency.js';
-import { privateCommand } from '../mail/commands.js';
 
 const extensionArgs = piExtensionArgs(process.env.NOOKFRAME_PI_EXTENSIONS);
 const promptExamples = parsePromptExamples(process.env.NOOKFRAME_PROMPT_EXAMPLES);
@@ -43,8 +40,6 @@ const stateDir = resolve(process.env.STATE_DIR ?? join(root, '.local/state'));
 const port = Number(process.env.PORT ?? 3000);
 const publicOrigin = process.env.PUBLIC_ORIGIN ?? `http://localhost:${port}`;
 const allowedOrigins = [...allowedBrowserOrigins(publicOrigin, process.env.ALLOWED_ORIGINS?.split(','))];
-// Use the same registry-aware composition as mailctl: scheduler workers must
-// receive stable account IDs, not legacy storage references invalid after rename.
 const { store: mailStore, oauth: mailOAuth } = mailRuntime();
 const calendar = calendarRuntime();
 const localAccess = process.env.NOOKFRAME_LOCAL_ACCESS === '1';
@@ -99,28 +94,20 @@ const workspace = new Workspaces(threads, threads.id(initialThread), (file, thre
 }, draftModel, !!existingPi);
 await workspace.initialize();
 const jobRunner = process.env.NOOKFRAME_JOBS_SLOT && process.env.NOOKFRAME_JOBS_SLOT === process.env.NOOKFRAME_SLOT ? new JobRunner(jobStore, workspace, threadId => app.notifyJob(threadId)) : undefined;
-const mailScheduler = new MailScheduler(mailStore, join(root, 'dist/mail/cli.js'), publicOrigin, undefined, undefined, undefined, undefined, agentDir);
-const mailUrgency = new MailUrgency(mailStore, privateCommand, Date.now, createPiUrgencyClassifier(agentDir), zohoRuntime());
-let zohoReviewRunning = false;
-const logZohoReviewFailure = () => mailLog('mail.urgency.failed', {}, 'warn');
-const zohoReviewTimer = setInterval(() => {
-  if (zohoReviewRunning) return;
-  zohoReviewRunning = true;
-  void mailUrgency.pollZoho(logZohoReviewFailure).catch(logZohoReviewFailure).finally(() => { zohoReviewRunning = false; });
-}, 10 * 60_000);
-zohoReviewTimer.unref();
+const commandStore = process.env.NOOKFRAME_COMMAND_JOBS === '1' ? new CommandStore(resolve(process.env.NOOKFRAME_COMMAND_JOBS_DIR ?? join(stateDir, 'command-jobs'))) : undefined;
+const commandRunner = commandStore && new CommandRunner(commandStore, workspaceDir, draining, run => app.notifyCommand(run));
 const modelOperations = new ModelOperations(stateDir, agentDir, process.env, id => workspace.operationWorkspace(id), !!existingPi);
 const app = createApp(workspace, {
-  modelOperations, restartProbe: () => draining() ? { pid: process.pid, status: workspace.restartStatus() } : undefined,
+  modelOperations, commandStore, restartProbe: () => draining() ? { pid: process.pid, status: commandRunner?.busy ? 'busy' : workspace.restartStatus() } : undefined,
   token, localAccess, origin: publicOrigin, allowedOrigins, promptExamples, presence,
   openAIQuota: createOpenAIQuotaReader(agentDir),
   operations: {
     status: () => ({ schemaVersion: 1, slot: process.env.NOOKFRAME_SLOT ?? null, uptimeSeconds: Math.floor(process.uptime()),
-      capabilities: { inspection: true, mutations: true, modelPlans: true, presence: !!presence, jobRunner: !!jobRunner } }),
+      capabilities: { inspection: true, mutations: true, modelPlans: true, presence: !!presence, jobRunner: !!jobRunner, commandJobs: !!commandRunner } }),
     config: () => ({ model: { ...explainModel(existingPi ? { source: 'pi' } : resolveModelSelection(stateDir, agentDir, process.env)), scope: 'legacy-thread-fallback' }, newThreads: modelOperations.defaults() }),
     sessions: () => workspace.operationSessions(),
   },
-  mail: mailOAuth, mailUrgency, zoho: new ZohoMail(join(mailStore.root, 'zoho'), publicOrigin), calendar: calendar.oauth, contacts: contactsRuntime(),
+  mail: mailOAuth, zoho: new ZohoMail(join(mailStore.root, 'zoho'), publicOrigin), calendar: calendar.oauth, contacts: contactsRuntime(),
   webDir: resolve(root, 'dist/web'), stateDir,
   terminal: new TerminalSession(workspaceDir, {
     ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
@@ -128,14 +115,8 @@ const app = createApp(workspace, {
     PATH: `${join(root, 'node_modules/.bin')}:${process.env.PATH ?? '/usr/bin:/bin'}`,
   }, stateDir),
 });
-let mailPushRunning = false;
-const mailPushTimer = setInterval(() => {
-  if (mailPushRunning) return;
-  mailPushRunning = true;
-  void app.notifyUrgentMail().catch(() => mailLog('mail.urgency.failed', {}, 'warn')).finally(() => { mailPushRunning = false; });
-}, 15_000);
-mailPushTimer.unref();
 await jobRunner?.start();
+await commandRunner?.start();
 app.server.listen(port, host, () => {
   if (localAccess) console.warn('Local tokenless access enabled: local users and forwarded connections have shell-equivalent access. Do not proxy or tunnel this listener.');
   console.log(`Pi workspace listening on port ${port}; workspace: ${workspaceDir}`);
@@ -144,10 +125,13 @@ let closing = false;
 async function shutdown() {
   if (closing) return;
   closing = true;
-  clearInterval(zohoReviewTimer);
-  clearInterval(mailPushTimer);
   const deadline = setTimeout(() => process.exit(1), 15000);
-  try { modelOperations.close(); await app.close(); await mailScheduler.close(); await jobRunner?.close(); await workspace.close(); }
+  try {
+    modelOperations.close();
+    await Promise.all([app.close(), commandRunner?.close()]);
+    commandStore?.close();
+    await jobRunner?.close(); await workspace.close();
+  }
   finally { clearTimeout(deadline); process.exit(0); }
 }
 process.on('SIGTERM', () => { void shutdown(); });

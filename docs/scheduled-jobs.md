@@ -1,5 +1,8 @@
 # Background agent jobs (in progress)
 
+For scheduled executable/argument jobs, see [Scheduled command jobs](command-jobs.md).
+This document covers manual Pi agent jobs only.
+
 Jobs are chat-first with a CLI fallback, not a dedicated Jobs UI. Definitions,
 manual background execution, durable run history, cancellation, and same-thread
 continuation are implemented. Interactive agents load the jobs-management skill.

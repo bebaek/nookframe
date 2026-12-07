@@ -6,8 +6,9 @@ credentials and cross-process OAuth/refresh locks live in **`GOOGLE_DIR`**.
 
 Sharing is explicitly enabled by setting `GOOGLE_DIR` to the same absolute path
 for the server and all CLI workers. Without it, existing separate stores continue
-to work unchanged. The server propagates the resolved path to its agent, terminal,
-and mail scheduler. The container does not enable migration automatically.
+to work unchanged. The server passes the resolved path to its agent and Terminal.
+Command jobs that use Google credentials must include `GOOGLE_DIR` in `inheritEnv`.
+The container does not enable migration automatically.
 
 ## New installations
 

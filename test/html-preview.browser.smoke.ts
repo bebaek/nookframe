@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -10,6 +11,7 @@ import { Workspace, type Agent } from '../server/workspace.js';
 import { ThreadStore } from '../server/threads.js';
 import { FileStore } from '../server/files.js';
 import { createApp } from '../server/http.js';
+import { CommandStore } from '../server/jobs/command-store.js';
 import { persistSession } from './session-fixture.js';
 
 const report = `<!doctype html><html><head><title>Report</title>
@@ -63,7 +65,12 @@ test('static HTML previews open on demand, stay conversation-scoped and cannot l
   const address = reservation.address(); assert.ok(address && typeof address !== 'string');
   const port = address.port; await new Promise<void>(resolve => reservation.close(() => resolve()));
   const origin = `http://127.0.0.1:${port}`, token = 'preview-browser-'.repeat(4);
-  const app = createApp(workspace, { token, origin, stateDir: dir, webDir: resolve('dist/web') });
+  const commandStore = new CommandStore(join(dir, 'command-jobs'));
+  const job = commandStore.create({ name: 'Preview test', executable: process.execPath, args: [], timeoutSeconds: 10,
+    schedule: { kind: 'interval', seconds: 60 }, presentation: { kind: 'preview' }, postRun: { saveStdout: true } });
+  const commandRun = commandStore.manual(job.id, { revision: job.revision, requestId: randomUUID() });
+  commandStore.finish(commandStore.tick()!, 'succeeded', 0, '<script>not HTML</script>', false, false);
+  const app = createApp(workspace, { token, origin, stateDir: dir, commandStore, webDir: resolve('dist/web') });
   const resourceRequests: string[] = [];
   app.server.on('request', request => {
     if (request.url?.startsWith('/preview-test/')) resourceRequests.push(request.url);
@@ -76,11 +83,17 @@ test('static HTML previews open on demand, stay conversation-scoped and cannot l
     const iframe = page.locator('.html-preview-pane iframe');
     const requests: string[] = [];
     page.on('request', request => requests.push(request.url()));
-    await page.goto(origin);
+    await page.goto(`${origin}/#command-run=${commandRun.id}`);
     assert.equal((await page.request.get(origin + previewUrl(first))).status(), 401);
     await page.getByLabel('Access token').fill(token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
     await page.getByText('Ready', { exact: true }).waitFor();
+    const commandPreview = page.getByRole('region', { name: 'Command output' });
+    await commandPreview.getByText('<script>not HTML</script>', { exact: true }).waitFor();
+    assert.equal(await commandPreview.locator('script').count(), 0);
+    await page.reload();
+    await commandPreview.getByText('<script>not HTML</script>', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Close job preview' }).click();
     await previewTab.click();
     await page.getByText('No HTML files in this conversation yet.').waitFor();
     await page.getByRole('tab', { name: 'Chat', exact: true }).click();
@@ -134,5 +147,5 @@ test('static HTML previews open on demand, stay conversation-scoped and cannot l
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await page.getByRole('button', { name: 'Preview uploaded.html' }).click();
     await frame.getByRole('heading', { name: 'Uploaded HTML' }).waitFor();
-  } finally { await browser.close(); await app.close(); await workspace.close(); await rm(dir, { recursive: true, force: true }); }
+  } finally { await browser.close(); await app.close(); commandStore.close(); await workspace.close(); await rm(dir, { recursive: true, force: true }); }
 });

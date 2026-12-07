@@ -34,7 +34,7 @@ trap 'rm -rf -- "$stage"' EXIT
   '
   mkdir -p bin
   # The container wrappers use /app; make release-local versions for native sessions.
-  for cli in mailctl calendarctl contactsctl googlectl filectl imagectl nookctl nookframe; do
+  for cli in mailctl calendarctl contactsctl googlectl filectl imagectl nookctl nookframe pi-mail-token; do
     printf '#!/bin/bash\ncd -- "$(dirname -- "$0")/.."\n' > "bin/$cli"
     awk '/^exec node / { sub("/app/", ""); print }' "scripts/$cli" >> "bin/$cli"
     chmod 700 "bin/$cli"

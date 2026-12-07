@@ -26,7 +26,7 @@ Permanent deletion, attachments, Bcc, scheduled sending, remote draft editing, l
 2. Ask for a short account alias (for example `personal` or `secondary`). Run `mailctl account connect ALIAS` and show the returned Google authorization link to the user. The URL has public client metadata, a PKCE challenge, and temporary state, but no access/refresh token or client secret.
 3. The user opens the link in their browser while connected to Tailscale, chooses the intended Gmail account, and grants consent. The backend receives the code directly. **Never ask the user to paste callback URLs, codes, passwords, or tokens into chat.**
 4. After the user finishes, run `mailctl account status ALIAS`. `ACCOUNT_NOT_CONNECTED` means authorization is not complete; do not repeatedly create new links unless requested or the prior link expired.
-5. Ask before the initial download: `mailctl sync ALIAS` downloads all IMAP-exposed folders, including attachments; Gmail labels can duplicate local copies and consume substantial time/space. Upgrading an Inbox-only installation expands the next sync too. It does not send mail or change the remote mailbox. Inspect status afterward. Only after a successful manual sync, ask whether to enable background syncing with `mailctl account enable ALIAS` (every 10 minutes, with failure backoff). Disable with `mailctl account disable ALIAS`.
+5. Ask before the initial download: `mailctl sync ALIAS` downloads all IMAP-exposed folders, including attachments; Gmail labels can duplicate local copies and consume substantial time/space. Upgrading an Inbox-only installation expands the next sync too. It does not send mail or change the remote mailbox. Inspect status afterward. After a successful manual sync, ask whether to configure a generic command job for `mailctl run-due ALIAS`; see `/app/docs/command-jobs.md`. Pause the command job to stop future runs.
 
 Gmail IMAP requires the broad `https://mail.google.com/` OAuth scope. Download-only behavior is enforced by the generated sync configuration, **not** by that scope. Google OAuth Testing mode usually gives seven-day refresh tokens for these scopes; discuss production/personal-app policy before relying on unattended sync.
 
@@ -41,7 +41,7 @@ Draft/plan previews include the current account identity separately from immutab
 ## Gmail search and read
 
 - `mailctl account status` — sanitized account and sync state; no credentials.
-- `mailctl jobs status` — download eligibility plus independent `indexRetry` and eligible `nextWork`. Enabled jobs retry local indexing during provider cooldowns without contacting Gmail. A held account lock still excludes overlapping work; `jobs pause ALIAS` pauses both kinds of future attempts.
+- `mailctl diagnose ALIAS` — local inspection of download/index eligibility and locks. Use `mailctl run-due ALIAS` only for an explicitly requested sync/index check. Automatic runs are user-configured command jobs; legacy `mailctl jobs enable/pause` does not control them. See `/app/docs/command-jobs.md` for cutover.
 - `mailctl search --unread --limit 20` — search downloaded conversations across accounts.
 - `mailctl search --account personal --query 'from:example@example.com date:7d..' --limit 20`
 - `mailctl read personal:THREAD_ID` — use the exact `ref` returned by search. Returns a bounded conversation with attachment metadata; HTML-only mail is inert text, not rendered.

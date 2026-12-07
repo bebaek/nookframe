@@ -9,6 +9,8 @@ The user unit `nookframe.service` runs the release selected by `current`, not th
 
 Finish the chat turn after queuing so it can drain. Close active Terminal tasks before doing either operation; they are not drained. Restart does not build or need npm. Update requires Node.js 24+, npm, Git, tar, Python 3, make, and a C++ compiler. It builds a separate release and installs locked dependencies while the current release serves. Only after a successful build and chat drain does it stop the service, atomically switch `current`, and start the replacement. If startup or readiness fails, it attempts to restore and start the previous release. This does not roll back persistent data; follow any release-specific migration instructions separately. Releases are retained on disk; do not delete the active or rollback release.
 
+For deployments replacing the built-in mail scheduler, follow the [mail cutover checklist](command-jobs.md#mail-cutover-for-an-existing-deployment) before updating. Set `NOOKFRAME_COMMAND_JOBS=1` on the single owner (for a native unit, use a systemd user-service drop-in). The drain probe stops new command dispatch and waits for any active command job; pause and drain long jobs before maintenance.
+
 If the helper cannot confirm an agent exited, it refuses to restart. Use `make restart-unconfirmed` (host) or `make queue-restart-unconfirmed` (Nookframe) only if interruption is acceptable. The probe uses IPv4 loopback and sends `Host: localhost:3000` by default. Export `NOOKFRAME_RESTART_PORT` or `NOOKFRAME_RESTART_HOST=127.0.0.1` before running the Make target if your service uses those settings. This does not alter browser access controls.
 
 ```sh
