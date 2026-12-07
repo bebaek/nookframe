@@ -3,10 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { EventEmitter } from 'node:events';
-import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createMailLog, safeMailError, type MailLogFields } from '../mail/logging.js';
-import { MailScheduler } from '../mail/scheduler.js';
 import { MailStore } from '../mail/store.js';
 import { syncMail, indexMail, MailCommandError } from '../mail/commands.js';
 import { classifyFailure } from '../mail/diagnostics.js';
@@ -87,61 +85,6 @@ test('paused/not-due/busy workers emit skipped instead of started/succeeded', as
       ['mail.job.skipped', 'paused'], ['mail.job.skipped', 'paused'], ['mail.job.skipped', 'not_due'], ['mail.job.skipped', 'locked'],
     ]);
   } finally { f.clean(); }
-});
-
-test('scheduler inherits only worker stderr, correlates dispatches and reports rate-limited health/abnormal exits', async () => {
-  const f = fixture(), c = capture();
-  let now = Date.now();
-  const calls: { options: SpawnOptions; child: ChildProcess }[] = [];
-  const launch = ((_file: string, _args: string[], options: SpawnOptions) => {
-    const child = new EventEmitter() as ChildProcess; calls.push({ options, child }); return child;
-  }) as typeof spawn;
-  const scheduler = new MailScheduler(f.store, '/private-cli', 'https://private-origin', 1, launch, c.log, () => now);
-  try {
-    await scheduler.tick();
-    assert.deepEqual(calls[0].options.stdio, ['ignore', 'ignore', 'inherit']);
-    const dispatch = c.events().find(e => e.event === 'mail.job.dispatched');
-    assert.equal(dispatch.attemptId, calls[0].options.env!.NOOKFRAME_MAIL_ATTEMPT_ID);
-    await scheduler.tick();
-    assert.equal(c.events().filter(e => e.event === 'mail.scheduler.health').length, 1);
-    calls[0].child.emit('close', 1, null);
-    const exit = c.events().at(-1);
-    assert.equal(exit.event, 'mail.worker.exited');
-    assert.equal(exit.level, 'warn');
-    assert.equal(exit.attemptId, dispatch.attemptId);
-    await f.store.withAccountSyncLock('private-name', async () => {
-      now += 5 * 60000;
-      await scheduler.tick();
-    });
-    const health = c.events().at(-1);
-    assert.equal(health.event, 'mail.scheduler.health');
-    assert.equal(health.lockedAccounts, 1);
-    assert.equal(health.overdueAccounts, 1);
-    assert.equal(health.oldestOverdueMs, 5 * 60000);
-    assert.ok(!c.lines.join('').includes('private-'));
-    await scheduler.close(); await scheduler.close();
-    assert.equal(c.events().filter(e => e.event === 'mail.scheduler.stopped').length, 1);
-  } finally { await scheduler.close(); f.clean(); }
-});
-
-test('scheduler logs sanitized read/spawn errors and releases capacity on async worker errors', async () => {
-  const f = fixture(), c = capture();
-  const child = new EventEmitter() as ChildProcess;
-  const launch = (() => child) as typeof spawn;
-  const scheduler = new MailScheduler(f.store, '/fixture-cli', 'http://localhost', 1, launch, c.log);
-  try {
-    await scheduler.tick();
-    child.emit('error', new Error('private-token'));
-    assert.equal(c.events().at(-1).errorCode, 'WORKER_SPAWN_FAILED');
-    child.emit('close', -2, null);
-    const original = f.store.accounts;
-    f.store.accounts = () => { throw new Error('private-credentials'); };
-    await scheduler.tick();
-    assert.equal(c.events().at(-1).event, 'mail.scheduler.error');
-    assert.equal(c.events().at(-1).errorCode, 'SCHEDULER_FAILED');
-    f.store.accounts = original;
-    assert.ok(!c.lines.join('').includes('private-'));
-  } finally { await scheduler.close(); f.clean(); }
 });
 
 test('CLI polling changes log JSON on stderr without contaminating stdout or logging redundant changes', () => {

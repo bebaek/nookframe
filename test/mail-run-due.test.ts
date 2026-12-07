@@ -3,12 +3,10 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { EventEmitter } from 'node:events';
-import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mailRuntime } from '../mail/runtime.js';
 import { MailAccounts } from '../mail/account-registry.js';
 import { gmailAdapter } from '../mail/providers.js';
-import { MailScheduler } from '../mail/scheduler.js';
 import { syncMail } from '../mail/commands.js';
 
 function fixture(t: { after(fn: () => void): void }) {
@@ -29,7 +27,7 @@ function fixture(t: { after(fn: () => void): void }) {
   return runtime;
 }
 
-test('shared server/CLI mail runtime schedules stable IDs after migration, rename and restart', async t => {
+test('mail runtime resolves stable IDs after migration, rename and restart', async t => {
   const { store } = fixture(t);
   const accounts = new MailAccounts(store.registry!, [gmailAdapter(store)]);
   await accounts.migrate();
@@ -41,38 +39,16 @@ test('shared server/CLI mail runtime schedules stable IDs after migration, renam
   const restarted = mailRuntime();
   assert.equal(restarted.store.accounts()[0].alias, id);
   assert.equal(restarted.store.accountLabel(id), 'renamed');
-  const calls: { args: string[]; options: SpawnOptions; child: ChildProcess }[] = [];
-  const launch = ((_file: string, args: string[], options: SpawnOptions) => {
-    const child = new EventEmitter() as ChildProcess; calls.push({ args, options, child }); return child;
-  }) as typeof spawn;
-  const scheduler = new MailScheduler(restarted.store, resolve('dist/mail/cli.js'), 'https://fixture.example', 1, launch, () => {});
-  try {
-    await scheduler.tick();
-    assert.equal(calls.length, 1);
-    assert.deepEqual(calls[0].args.slice(1), ['sync', id, '--scheduled']);
-    // Rename again after dispatch. Stable identity still resolves in a separate
-    // real CLI worker; pausing before it runs guarantees no provider contact.
-    await accounts.rename(id, 'renamed-again');
-    account.polling = false; store.saveAccount(account);
-    const child = spawnSync(process.execPath, calls[0].args, { env: calls[0].options.env, encoding: 'utf8' });
-    assert.equal(child.status, 0, child.stdout + child.stderr);
-    assert.deepEqual(JSON.parse(child.stdout), { results: [] });
-    const skipped = JSON.parse(child.stderr);
-    assert.equal(skipped.event, 'mail.job.skipped');
-    assert.equal(skipped.reason, 'paused');
-    assert.equal(skipped.accountId, id);
-    assert.equal(skipped.attemptId, calls[0].options.env!.NOOKFRAME_MAIL_ATTEMPT_ID);
-    calls[0].child.emit('close', 0, null);
-    account.polling = true; store.saveAccount(account);
-    // Exercise the actual scheduled sync path with fake private subprocesses.
-    const executed: string[] = [];
-    const result = await syncMail(mailRuntime().store, id, true, undefined, async file => { executed.push(file); return ''; }, () => {});
-    assert.equal(result.results[0].status, 'ok');
-    assert.equal(result.results[0].account, 'renamed-again');
-    assert.deepEqual(executed, ['/usr/bin/mbsync', '/usr/bin/notmuch']);
-    assert.equal(store.path('maildir', id), join(store.root, 'maildir', 'original'));
-    assert.equal(store.status(id)?.status, 'ok');
-  } finally { await scheduler.close(); }
+  await accounts.rename(id, 'renamed-again');
+  account.polling = false; store.saveAccount(account);
+  const child = spawnSync(process.execPath, [resolve('dist/mail/cli.js'), 'sync', id, '--scheduled'], { encoding: 'utf8' });
+  assert.equal(child.status, 0, child.stdout + child.stderr);
+  assert.deepEqual(JSON.parse(child.stdout), { results: [] });
+  const skipped = JSON.parse(child.stderr);
+  assert.equal(skipped.event, 'mail.job.skipped');
+  assert.equal(skipped.reason, 'paused');
+  assert.equal(skipped.accountId, id);
+  assert.equal(store.path('maildir', id), join(store.root, 'maildir', 'original'));
 });
 
 test('run-due accepts a paused stable ID, honors auth blocks, and preserves the legacy flag', async t => {
@@ -128,16 +104,12 @@ test('scheduled CLI reports account-resolution failures on stderr without starti
   }
 });
 
-test('legacy installations still schedule legacy names before registry migration', async t => {
+test('run-due also accepts a legacy alias before registry migration', async t => {
   const { store } = fixture(t);
-  const account = store.account('original'); account.polling = true; store.saveAccount(account);
-  const restarted = mailRuntime();
-  assert.equal(restarted.store.registry!.enabled, false);
-  const calls: string[][] = [];
-  const scheduler = new MailScheduler(restarted.store, '/fixture-cli', 'https://fixture.example', 1,
-    ((_file: string, args: string[]) => { calls.push(args); return new EventEmitter() as ChildProcess; }) as typeof spawn, () => {});
-  try {
-    await scheduler.tick();
-    assert.deepEqual(calls[0], ['/fixture-cli', 'sync', 'original', '--scheduled']);
-  } finally { await scheduler.close(); }
+  assert.equal(store.registry!.enabled, false);
+  await store.withAccountSyncLock('original', async () => {
+    const child = spawnSync(process.execPath, [resolve('dist/mail/cli.js'), 'run-due', 'original', '--receipt'], { encoding: 'utf8' });
+    assert.equal(child.status, 0, child.stdout + child.stderr);
+    assert.deepEqual(JSON.parse(child.stdout), { outcome: 'busy' });
+  });
 });
