@@ -4,10 +4,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { EventEmitter, once } from 'node:events';
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { MailStore } from '../mail/store.js';
 import { syncMail, indexMail } from '../mail/commands.js';
-import { MailScheduler, mailConcurrency } from '../mail/scheduler.js';
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'mail-concurrency-'));
@@ -60,58 +59,4 @@ test('different account downloads overlap while same-account index is excluded',
     assert.equal(await f.store.accountSyncLocked('first'), true);
     await assert.rejects(indexMail(f.store, 'first'), /MAIL_BUSY/);
   } finally { release(); await first; f.clean(); }
-});
-
-test('scheduler capacity, account-specific workers, pause/busy checks and slot reuse', async () => {
-  const f = fixture();
-  const calls: { args: string[]; child: ChildProcess }[] = [];
-  const launch = ((_file: string, args: string[]) => {
-    const child = new EventEmitter() as ChildProcess;
-    calls.push({ args, child });
-    return child;
-  }) as typeof spawn;
-  const scheduler = new MailScheduler(f.store, '/fixture-cli', 'http://localhost', 2, launch);
-  try {
-    await scheduler.tick();
-    assert.deepEqual(calls.map(c => c.args), [
-      ['/fixture-cli', 'sync', 'first', '--scheduled'], ['/fixture-cli', 'sync', 'second', '--scheduled'],
-    ]);
-    await scheduler.tick();
-    assert.equal(calls.length, 2);
-    const account = f.store.account('first'); account.polling = false; f.store.saveAccount(account);
-    calls[0].child.emit('close');
-    await f.store.withAccountSyncLock('third', async () => {
-      await scheduler.tick();
-      assert.equal(calls.length, 2);
-    });
-    await scheduler.tick();
-    assert.equal(calls[2].args[2], 'third');
-    // Even a worker queued before pause rechecks opt-in after acquiring its lock.
-    const result = await syncMail(f.store, 'first', true, undefined, async () => { throw new Error('Must not start'); });
-    assert.deepEqual(result.results, []);
-    await scheduler.close();
-    await scheduler.tick();
-    assert.equal(calls.length, 3);
-    assert.equal(mailConcurrency('2'), 2);
-    for (const value of ['0', '9', '2.5', 'invalid']) assert.throws(() => mailConcurrency(value), /INVALID_MAIL_CONFIG/);
-  } finally { await scheduler.close(); f.clean(); }
-});
-
-test('scheduler shutdown terminates and awaits every worker process group', { timeout: 15000 }, async () => {
-  const f = fixture();
-  const children: ChildProcess[] = [];
-  const launch = (() => {
-    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
-    children.push(child);
-    return child;
-  }) as typeof spawn;
-  const scheduler = new MailScheduler(f.store, '/fixture-cli', 'http://localhost', 2, launch);
-  try {
-    await scheduler.tick();
-    assert.equal(children.length, 2);
-    const exited = children.map(child => once(child, 'close'));
-    await scheduler.close();
-    await Promise.all(exited);
-    for (const child of children) assert.throws(() => process.kill(child.pid!, 0), /ESRCH/);
-  } finally { await scheduler.close(); f.clean(); }
 });

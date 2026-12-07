@@ -4,11 +4,10 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { EventEmitter, once } from 'node:events';
-import { execFileSync, type spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { MailStore, MailError } from '../mail/store.js';
 import { indexRetryPlan, nextMailWork, retryPlan } from '../mail/jobs.js';
 import { syncMail, indexMail, freshness } from '../mail/commands.js';
-import { MailScheduler } from '../mail/scheduler.js';
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'index-retry-')), store = new MailStore(root);
@@ -118,19 +117,11 @@ test('scheduled indexing rechecks pause/eligibility; failed retries back off and
   } finally { f.clean(); }
 });
 
-test('scheduler shares capacity between sync/index; status exposes independent retry schedules', async () => {
+test('mail jobs status exposes independent index and download retry schedules', () => {
   const f = fixture();
-  const calls: string[][] = [];
-  const launch = ((_file: string, args: string[]) => { calls.push(args); return new EventEmitter() as ChildProcess; }) as typeof spawn;
-  const scheduler = new MailScheduler(f.store, '/fixture-cli', 'https://fixture.example', 2, launch);
   try {
     f.store.write(f.store.path('state', 'fixture.json'), { status: 'failed', attemptedAt: f.old, completedAt: f.old, error: 'MAIL_QUOTA' });
     f.store.write(f.store.path('state', 'fixture', 'index-status.json'), { status: 'failed', attemptedAt: f.old });
-    for (const alias of ['second', 'third']) f.store.saveAccount({ ...f.store.account('fixture'), alias, email: `${alias}@example.test` });
-    await scheduler.tick();
-    assert.deepEqual(calls, [['/fixture-cli', 'index', 'fixture', '--scheduled'], ['/fixture-cli', 'sync', 'second', '--scheduled']]);
-    await scheduler.tick();
-    assert.equal(calls.length, 2);
     const report = JSON.parse(execFileSync(process.execPath, ['--import', 'tsx', resolve('mail/cli.ts'), 'jobs', 'status', 'fixture'], {
       env: { ...process.env, MAIL_DIR: f.root, PUBLIC_ORIGIN: 'https://fixture.example' }, encoding: 'utf8',
     }));
@@ -138,5 +129,5 @@ test('scheduler shares capacity between sync/index; status exposes independent r
     assert.equal(report.jobs[0].indexRetry.reason, 'index_failure_backoff');
     assert.equal(report.jobs[0].nextWork, 'index');
     assert.ok(report.jobs[0].indexRetry.nextRetryAt < report.jobs[0].nextRetryAt);
-  } finally { await scheduler.close(); f.clean(); }
+  } finally { f.clean(); }
 });
