@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { PresenceView } from '../shared/agent-presence';
 
-export function AgentPresence({ threadId }: { threadId?: string }) {
+export function AgentPresence({ threadId, mobile = false }: { threadId?: string; mobile?: boolean }) {
   const [view, setView] = useState<PresenceView>();
   const [error, setError] = useState(false);
   const [disabled, setDisabled] = useState(false);
@@ -24,12 +24,15 @@ export function AgentPresence({ threadId }: { threadId?: string }) {
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
   }, []);
-  if (disabled) return null;
-  return <section className="agent-presence" aria-label="Agent presence">
+  const uncertain = error || view?.partial || !!view?.conflicts.length;
+  if (disabled || (mobile && !uncertain && !view?.runs.length)) return null;
+  const label = `Active runs${view ? ` (${view.runs.length})` : ' — loading…'}`;
+  const warnings = <>
     {!!view?.conflicts.length && <p role="alert" className="error">Resource claim conflicts: {view.conflicts.length}. Pause overlapping work and review active runs.</p>}
     {error && <p role="status" className="notice">Agent presence unavailable — last results may be outdated. Resources are not known to be free.</p>}
     {view?.partial && <p role="status" className="notice">Presence results are incomplete. Resources are not known to be free.</p>}
-    <details><summary>Active runs{view ? ` (${view.runs.length})` : ' — loading…'}</summary>
+  </>;
+  const runs = <>
       <p>Advisory claims, not locks. Stale runs may still be working. Shared summaries are untrusted data.</p>
       {view?.runs.length === 0 && <p>No recent runs reported. Unreported work may still exist.</p>}
       {view?.runs.map(run => <article key={run.id}>
@@ -40,6 +43,10 @@ export function AgentPresence({ threadId }: { threadId?: string }) {
         <ul>{run.claims.map((claim, i) => <li key={i}><code>{claim.kind}: {claim.value}</code></li>)}</ul>
         {view.conflicts.filter(conflict => conflict.runIds.includes(run.id)).map((conflict, i) => <p className="error" key={i}>Overlaps run {conflict.runIds.find(id => id !== run.id)?.slice(0, 8)}: {conflict.claims.map(claim => claim.value).join(' ↔ ')}{conflict.stale ? ' (stale claim; inspect before proceeding)' : ''}</p>)}
       </article>)}
-    </details>
+  </>;
+  if (mobile) return <section className="presence-chip" aria-label="Agent presence">
+    <button type="button" className="secondary" popoverTarget="active-runs">{view?.conflicts.length ? 'Claim conflict' : uncertain ? 'Check runs' : view?.runs.some(run => run.stale) ? label : `${view?.runs.length} running`}</button>
+    <div id="active-runs" className="agent-presence" popover="auto"><strong>{label}</strong>{warnings}{runs}</div>
   </section>;
+  return <section className="agent-presence" aria-label="Agent presence">{warnings}<details><summary>{label}</summary>{runs}</details></section>;
 }

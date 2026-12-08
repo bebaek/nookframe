@@ -33,8 +33,8 @@ test('browser shows cross-run conflicts, stale warnings, and escaped summaries',
     assert.equal(await page.getByRole('region', { name: 'Agent presence' }).count(), 0);
     await page.getByLabel('Access token').fill(token); await page.getByRole('button', { name: 'Connect', exact: true }).click();
     const panel = page.getByRole('region', { name: 'Agent presence' });
+    await panel.getByRole('button', { name: 'Claim conflict' }).click();
     await panel.getByText('Resource claim conflicts:', { exact: false }).waitFor();
-    await panel.getByText('Active runs (2)', { exact: true }).click();
     await panel.getByText('Other thread · fallback · Stale / uncertain', { exact: true }).waitFor();
     await panel.getByText('<script>fixture injection</script>', { exact: true }).waitFor();
     assert.equal(await panel.locator('script').count(), 0);

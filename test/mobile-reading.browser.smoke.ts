@@ -61,6 +61,14 @@ test('mobile reading chrome follows gestures, preserves the reading anchor, and 
       await page.locator('.transcript').evaluate(el => { el.scrollTop = 900; });
       await page.waitForTimeout(100);
     };
+    await page.setViewportSize({ width: 360, height: 335 });
+    await input.fill('First line\nSecond line');
+    assert.ok(await header.evaluate(el => el.clientHeight <= 56));
+    assert.ok(await transcript.evaluate(el => el.clientHeight >= 180));
+    await input.fill('1\n2\n3\n4\n5');
+    assert.ok(await input.evaluate(el => el.scrollHeight > el.clientHeight));
+    await input.fill(''); await input.blur();
+    await page.setViewportSize({ width: 390, height: 844 });
     await seed(page);
     await visible(); // Programmatic scrolling and layout growth cannot hide chrome.
     const markerY = () => page.locator('#reading-marker').evaluate(el => el.getBoundingClientRect().top);
@@ -160,9 +168,9 @@ test('mobile reading chrome follows gestures, preserves the reading anchor, and 
     await visible(); // Desktop never hides controls.
     await page.setViewportSize({ width: 390, height: 844 });
     await visible();
-    await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
+    await page.getByLabel('Workspace view', { exact: true }).selectOption('terminal');
     assert.equal(await header.isVisible(), true);
-    await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+    await page.getByLabel('Workspace view', { exact: true }).selectOption('chat');
     await visible();
     // Chrome stays visible when sending, rather than treating auto-follow as a gesture.
     await input.fill('a prompt');

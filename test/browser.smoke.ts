@@ -65,11 +65,11 @@ test('mobile browser: chat, independent terminal, reconnect, and real pi TUI', {
     await page.getByLabel('Access token').fill(token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
     await page.getByText('Ready', { exact: true }).waitFor();
-    assert.equal(await page.locator('h1 span').isVisible(), true, 'Workspace title remains visible on phones');
-    assert.equal(await page.locator('h1 span').evaluate(el => getComputedStyle(el).color), 'rgb(220, 231, 243)');
+    const view = page.getByLabel('Workspace view', { exact: true });
+    assert.equal(await view.inputValue(), 'chat');
     await page.setViewportSize({ width: 320, height: 568 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    assert.equal(await page.locator('h1 span').isVisible(), true);
+    assert.equal(await view.isVisible(), true);
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.getByLabel('Model', { exact: true }).isVisible(), false);
     const readingHeight = await page.locator('.transcript').evaluate(el => el.clientHeight);
@@ -107,7 +107,7 @@ test('mobile browser: chat, independent terminal, reconnect, and real pi TUI', {
     const message = page.getByRole('textbox', { name: 'Message', exact: true });
     await message.fill('Keep this draft');
     await page.keyboard.press('Control+Shift+Enter');
-    await page.getByRole('tab', { name: 'Terminal', exact: true, selected: true }).waitFor();
+    assert.equal(await view.inputValue(), 'terminal');
     await page.getByText('Connected', { exact: true }).waitFor();
     await page.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea'));
     const terminal = page.locator('.terminal-screen');
@@ -115,7 +115,7 @@ test('mobile browser: chat, independent terminal, reconnect, and real pi TUI', {
       if (event instanceof KeyboardEvent && event.key === 'Enter') el.setAttribute('data-enter-received', 'true');
     }, true));
     await page.keyboard.press('Meta+Shift+Enter');
-    await page.getByRole('tab', { name: 'Chat', exact: true, selected: true }).waitFor();
+    assert.equal(await view.inputValue(), 'chat');
     assert.equal(await terminal.getAttribute('data-enter-received'), null, 'The shortcut must not reach xterm');
     assert.equal(await message.inputValue(), 'Keep this draft');
     assert.equal(await message.evaluate(el => el === document.activeElement), true, 'Returning to Chat should focus the composer');
@@ -124,7 +124,7 @@ test('mobile browser: chat, independent terminal, reconnect, and real pi TUI', {
     assert.equal(await message.inputValue(), 'Keep this draft and keep typing');
     assert.equal(prompts, 1, 'Switching views must not send the draft');
     await message.fill('');
-    await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
+    await view.selectOption('terminal');
     await page.locator('.xterm-helper-textarea').focus();
     await page.keyboard.type('export TUI_TEST=terminal_survived; printf "terminal_%s\\n" ready');
     await page.keyboard.press('Enter');
@@ -184,15 +184,15 @@ test('mobile browser: chat, independent terminal, reconnect, and real pi TUI', {
       const expected = 'KEY_RESULT=' + ['41', '42', '44', '43'].map(suffix => prefix + suffix).join('');
       await page.waitForFunction(marker => document.querySelector('.xterm-screen')?.textContent?.includes(marker), expected);
     }
-    await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+    await view.selectOption('chat');
     assert.equal(workspace.state.messages.length, 2, 'Only the user message and tool operation are in history; terminal commands never become chat messages');
     assert.equal((await page.locator('.transcript').textContent())?.includes('terminal_ready'), false);
     assert.equal(workspace.state.busy, true, 'Opening the terminal must not stop chat work');
     await page.getByRole('button', { name: 'Stop', exact: true }).click();
     await page.getByText('Ready', { exact: true }).waitFor();
-    await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
+    await view.selectOption('terminal');
     await page.reload();
-    await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
+    await view.selectOption('terminal');
     await page.getByText('Connected', { exact: true }).waitFor();
     await page.locator('.xterm-helper-textarea').focus();
     await page.keyboard.type('printf "%s\\n" "$TUI_TEST"');
@@ -204,11 +204,11 @@ test('mobile browser: chat, independent terminal, reconnect, and real pi TUI', {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.screenshot({ path: '.local/terminal-mobile-smoke.png', fullPage: false });
     await page.reload();
-    await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
+    await view.selectOption('terminal');
     await page.getByText('Connected', { exact: true }).waitFor();
     await page.waitForFunction(() => document.querySelector('.xterm-screen')?.textContent?.includes('(auto)'));
     await page.getByRole('button', { name: 'Ctrl+D', exact: true }).click();
-    await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+    await view.selectOption('chat');
     await page.getByRole('article', { name: 'write interrupted', exact: true }).waitFor();
     const edits = { path: 'example.ts', edits: [{ oldText: 'const old = 1;', newText: 'const updated = 2;' }, { oldText: 'before', newText: 'after' }] };
     event({ type: 'tool_execution_start', toolCallId: 'edit-preview', toolName: 'edit', args: edits });

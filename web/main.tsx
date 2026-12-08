@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TakeoverPanel } from './TakeoverPanel';
 import { ThreadSearch } from './ThreadSearch';
@@ -24,6 +24,12 @@ import { CommandPreview } from './CommandPreview';
 const TerminalPane = lazy(() => import('./TerminalPane').then(module => ({ default: module.TerminalPane })));
 const viewShortcut = { 'aria-keyshortcuts': 'Control+Shift+Enter Meta+Shift+Enter', title: 'Switch views: Ctrl+Shift+Enter / ⌘+Shift+Enter' };
 
+const narrow = window.matchMedia('(max-width: 600px)');
+function watchWidth(update: () => void) {
+  narrow.addEventListener('change', update);
+  return () => narrow.removeEventListener('change', update);
+}
+
 function initialThread() {
   const thread = new URLSearchParams(location.hash.slice(1)).get('thread');
   if (thread !== null) return thread;
@@ -31,6 +37,9 @@ function initialThread() {
 }
 
 function App() {
+  const mobile = useSyncExternalStore(watchWidth, () => narrow.matches);
+  const sharingAcknowledged = useRef(false);
+  const viewPicker = useRef<HTMLSelectElement>(null);
   const clientContext = useClientContext();
   const [usageThread, setUsageThread] = useState<string>();
   const [token, setToken] = useState('');
@@ -99,7 +108,7 @@ function App() {
     setPreviewByThread(current => ({ ...current, [state.threadId]: artifact.downloadUrl }));
     if (tab !== 'preview') {
       setTab('preview');
-      previewTab.current?.focus();
+      (mobile ? viewPicker : previewTab).current?.focus();
     }
   }
   const socket = useRef<WebSocket | null>(null);
@@ -186,6 +195,7 @@ function App() {
   function lock() {
     inputHistory.reset();
     setSignedIn(false); setConnected(false); setState(undefined); setDrafts({});
+    sharingAcknowledged.current = false;
     setTerminalOpened(false); setPreviewByThread({}); setTab('chat'); setToken('');
     sent.current = null; setPending(false);
     upload.current?.abort(); setPhotoDrafts({});
@@ -361,6 +371,10 @@ function App() {
   function command(type: 'prompt' | 'stop' | 'set_model' | 'new_thread' | 'switch_thread' | 'delete_thread' | 'release_thread', model?: ModelChoice, targetId?: string, makePiDefault = false) {
     if (type === 'prompt') inputHistory.reset();
     if (!connected || pending || sent.current || !socket.current || (uploading && type !== 'stop')) return;
+    if (mobile && state?.sessionSharingWarning && !sharingAcknowledged.current && ['new_thread', 'switch_thread', 'prompt'].includes(type)) {
+      if (!window.confirm(`${state.sessionSharingWarning}\n\nContinue in Nookframe?`)) return;
+      sharingAcknowledged.current = true;
+    }
     reading.show();
     const id = crypto.randomUUID();
     const threadId = state?.threadId ?? '';
@@ -425,14 +439,26 @@ function App() {
     return () => window.removeEventListener('hashchange', openDestination);
   }, [signedIn, checkingAuth]);
 
+  const contextBar = <div className="conversation-context" title={state?.model}><span className="conversation-title">{threadTitle || (state?.threadId ? 'New thread (unsaved)' : 'Chat')}</span><span>{state?.model.split('/').at(-1)}</span>{state && <button type="button" aria-expanded={usageThread === state.threadId} onClick={() => {
+    setUsageThread(usageThread === state.threadId ? undefined : state.threadId);
+    if (mobile) { setTab('chat'); document.getElementById('workspace-controls')?.hidePopover(); }
+  }}>Usage{state.contextUsage && ` · ${state.contextUsage.percent?.toFixed(1) ?? '?'}% context`}</button>}</div>;
+
   return <div className={`app${reading.hidden ? ' mobile-reading' : ''}`}>
     <header><h1><span>Nookframe</span></h1>
-      {signedIn && <nav className="tabs" role="tablist" aria-label="Workspace views">
+      {signedIn && mobile && <select ref={viewPicker} className="view-picker" aria-label="Workspace view" value={tab} onChange={event => {
+        const view = event.target.value as typeof tab;
+        if (view === 'chat') clearJobDestination();
+        if (view === 'terminal') setTerminalOpened(true);
+        setTab(view);
+      }}><option value="chat">Chat</option><option value="terminal">Terminal</option><option value="preview">Preview</option></select>}
+      {signedIn && !mobile && <nav className="tabs" role="tablist" aria-label="Workspace views">
         <button type="button" role="tab" aria-selected={tab === 'chat'} {...viewShortcut} onClick={() => { clearJobDestination(); setTab('chat'); }}>Chat</button>
         <button ref={terminalTab} type="button" role="tab" aria-selected={tab === 'terminal'} {...viewShortcut} onClick={() => { setTerminalOpened(true); setTab('terminal'); }}>Terminal</button>
         <button ref={previewTab} id="html-preview-tab" type="button" role="tab" aria-selected={tab === 'preview'} aria-controls="html-preview-pane" onClick={() => setTab('preview')}>Preview</button>
       </nav>}
-      <span role="status" className={connected ? 'badge online' : 'badge'}>{connected ? runStatus || 'Ready' : signedIn ? 'Connecting…' : 'Locked'}</span>
+      {signedIn && mobile && <AgentPresence mobile threadId={state?.threadId} />}
+      <span role="status" className={connected ? `badge online${mobile && !runStatus ? ' visually-hidden' : ''}` : 'badge'}>{connected ? runStatus || 'Ready' : signedIn ? 'Connecting…' : 'Locked'}</span>
       {signedIn && <button type="button" className="secondary controls-toggle" aria-label="Workspace controls" popoverTarget="workspace-controls">⋯</button>}
     </header>
     {checkingAuth ? <main className="login"><p>Checking sign-in…</p>{error && <p role="status">{error}</p>}</main> : !signedIn ? <main className="login"><h2>Open your workspace</h2><p>This grants access to a shell and all files inside your container.</p><form onSubmit={event => { event.preventDefault(); void authenticate('login'); }}><label htmlFor="token">Access token</label><input id="token" type="password" autoComplete="current-password" value={token} onChange={e => setToken(e.target.value)} required /><button disabled={authPending}>Connect</button></form><small>Stay signed in on this browser for 30 days, including after redeployments. Use only trusted devices; cookies are required. The access token is not saved in browser storage.</small>{error && <p role="alert">{error}</p>}</main> : <>
@@ -451,6 +477,7 @@ function App() {
         {attention.available ? <details className="notification-help"><summary>About delivery</summary><p>Background push works even with the page closed. Delivery requires internet and browser background access. If push is unavailable, keep this page open and connected.</p></details> : <p className="notification-help">Browser notifications are unavailable here.</p>}
         {attention.status && <p role="status">{attention.status}</p>}
       </section>
+      {mobile && contextBar}
       {state && <section className="thread-picker">
         <ThreadSearch threads={state.threads} disabled={!connected || pending || uploading || state.threadChanging} select={id => command('switch_thread', undefined, id)} />
         <ThreadSelect threads={state.threads} selected={state.threadId} unread={unread}
@@ -464,6 +491,7 @@ function App() {
         <small>{state.threadChanging ? 'Switching…' : 'Selected in this tab only · other threads keep running · same files'}</small>
       </section>}
       {state && <section className="model-picker"><label htmlFor="model">Model</label><ModelPicker key={`${state.threadId}:${state.model}`} model={state.model} models={state.models} native={!!state.piOwnsDefault} disabled={!connected || !composerAvailable || state.busy || !!state.backgroundRun || state.modelChanging || state.threadChanging || pending || uploading || state.modelSource === 'environment'} apply={(model, makeDefault) => command('set_model', model, undefined, makeDefault)} /><small>{state.modelChanging ? 'Switching…' : state.modelSource === 'environment' ? 'Locked by environment override' : state.piOwnsDefault ? 'Apply changes only this chat unless you also set the Pi default' : state.modelSource === 'saved' ? 'Saved for this thread · choosing a model also sets the new-chat default' : 'Pi default · choosing a model saves it for this chat and future new chats'}</small></section>}
+      {state?.sessionSharingWarning && <details><summary>Shared session info</summary><p>{state.sessionSharingWarning}</p></details>}
       {clientContext.settings}
       <p className="controls-note">One workspace · last 200 messages in this thread</p>
       <button type="button" className="secondary sign-out" disabled={authPending} onClick={() => void authenticate('logout')}>Sign out</button>
@@ -478,14 +506,14 @@ function App() {
         open={r => takeoverCommand('takeover_open', r.threadId, r.id)}
         inspect={id => { setTab('chat'); setAttentionTarget(id); }} notify={attention.notifyTakeover} />
       <section className="chat-pane" hidden={tab !== 'chat'}>
-      <div className="conversation-context" title={state?.model}><span className="conversation-title">{threadTitle || (state?.threadId ? 'New thread (unsaved)' : 'Chat')}</span><span>{state?.model.split('/').at(-1)}</span>{state && <button type="button" aria-expanded={usageThread === state.threadId} onClick={() => setUsageThread(usageThread === state.threadId ? undefined : state.threadId)}>Usage{state.contextUsage && ` · ${state.contextUsage.percent?.toFixed(1) ?? '?'}% context`}</button>}</div>
+      {!mobile && contextBar}
       {state && usageThread === state.threadId && <section className="token-usage" aria-label="Usage details"><OpenAIQuotaPanel key={state.threadId} /><div>Context window: {state.contextUsage ? `${state.contextUsage.tokens?.toLocaleString() ?? 'Unknown'} / ${state.contextUsage.contextWindow.toLocaleString()} tokens` : 'Not reported'}</div>{state.usage ? <table><caption>Token usage · {state.usage.calls} model {state.usage.calls === 1 ? 'call' : 'calls'}</caption><thead><tr><th>Metric</th><th>Conversation</th><th>Last call</th></tr></thead><tbody>
         <tr><th>Input tokens cached</th><td>{cachedShare(state.usage.total)}</td><td>{cachedShare(state.usage.last)}</td></tr>
         {([['input', 'Fresh input'], ['cacheRead', 'Cache reads'], ['cacheWrite', 'Cache writes'], ['output', 'Output']] as const).map(([key, label]) => {
           const format = (counts: TokenCounts) => counts[key]?.toLocaleString() ?? 'Not reported';
           return <tr key={key}><th>{label}</th><td>{format(state.usage!.total)}</td><td>{format(state.usage!.last)}</td></tr>;
         })}</tbody></table> : 'No model calls recorded yet.'}</section>}
-      <AgentPresence threadId={state?.threadId} />
+      {!mobile && <AgentPresence threadId={state?.threadId} />}
       {reading.hidden && <button type="button" className="reading-controls" onClick={reading.reveal} aria-label="Show chat controls">Show controls</button>}
       <main className="transcript" ref={scroll.transcript} onScroll={scroll.onScroll} {...reading.gestures}>
         <div ref={scroll.content}>
@@ -502,7 +530,7 @@ function App() {
         {state?.liveText && <article className="message assistant"><label>pi · writing</label><MessageContent text={state.liveText} /></article>}
         </div>
       </main>
-      <footer onFocusCapture={event => setComposerFocused((event.target as HTMLElement).matches('textarea, input, select, [contenteditable="true"]'))} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setComposerFocused(false); }} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={e => { e.preventDefault(); addPhotos(Array.from(e.dataTransfer.files)); }}>{!connected && <p role="status" className="notice">Disconnected — reconnecting; tasks continue</p>}{state?.sessionSharingWarning && <p role="status" className="notice">{state.sessionSharingWarning}</p>}{state?.notice && <p role="status" className="notice">{state.notice}</p>}{error && <p role="alert" className="error">{error}</p>}<form onSubmit={e => { e.preventDefault(); if (canSend) command('prompt'); }}><PhotoPicker key={state?.threadId ?? ''} photos={photos} disabled={tab !== 'chat' || !connected || !composerAvailable || !!state?.threadChanging || pending} uploading={uploading} add={addPhotos} remove={key => setPhotoDrafts(current => ({ ...current, [state?.threadId ?? '']: photos.filter(p => p.key !== key) }))} retry={() => void uploadPhotos(photos.filter(p => !p.id), true)} /><textarea onPaste={e => { const files = Array.from(e.clipboardData.files); if (files.length && composerAvailable && !composerReadOnly) { e.preventDefault(); addPhotos(files); } }} ref={composer} onKeyDown={e => {
+      <footer onFocusCapture={event => setComposerFocused((event.target as HTMLElement).matches('textarea, input, select, [contenteditable="true"]'))} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setComposerFocused(false); }} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={e => { e.preventDefault(); addPhotos(Array.from(e.dataTransfer.files)); }}>{!connected && <p role="status" className="notice">Disconnected — reconnecting; tasks continue</p>}{!mobile && state?.sessionSharingWarning && <p role="status" className="notice">{state.sessionSharingWarning}</p>}{state?.notice && <p role="status" className="notice">{state.notice}</p>}{error && <p role="alert" className="error">{error}</p>}<form onSubmit={e => { e.preventDefault(); if (canSend) command('prompt'); }}><PhotoPicker key={state?.threadId ?? ''} photos={photos} disabled={tab !== 'chat' || !connected || !composerAvailable || !!state?.threadChanging || pending} uploading={uploading} add={addPhotos} remove={key => setPhotoDrafts(current => ({ ...current, [state?.threadId ?? '']: photos.filter(p => p.key !== key) }))} retry={() => void uploadPhotos(photos.filter(p => !p.id), true)} /><textarea onPaste={e => { const files = Array.from(e.clipboardData.files); if (files.length && composerAvailable && !composerReadOnly) { e.preventDefault(); addPhotos(files); } }} ref={composer} onKeyDown={e => {
         if (composerReadOnly) return;
         inputHistory.onKeyDown(e);
         // Keep mobile Enter and IME confirmation native (229 covers Safari IME).
@@ -511,7 +539,7 @@ function App() {
           e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
         e.preventDefault();
         if (!e.repeat && canSend) e.currentTarget.form?.requestSubmit();
-      }} aria-label="Message" aria-keyshortcuts="Control+Enter Meta+Enter" title="Focus message: Ctrl+Enter / ⌘+Enter" placeholder="Message pi…" value={draft} maxLength={32000} onChange={e => { inputHistory.reset(); setDrafts(current => ({ ...current, [state?.threadId ?? '']: e.target.value })); }} readOnly={composerReadOnly} rows={1} /><div className="actions">{(state?.busy || state?.backgroundRun) ? <button key="stop" type="button" disabled={!connected || pending || state?.backgroundRun?.stopping} onClick={() => command('stop')}>{state?.backgroundRun?.stopping ? 'Stopping…' : 'Stop'}</button> : <button key="send" type="submit" disabled={!canSend}>Send</button>}</div></form></footer>
+      }} aria-label="Message" aria-keyshortcuts="Control+Enter Meta+Enter" title="Focus message: Ctrl+Enter / ⌘+Enter" placeholder="Message pi…" value={draft} maxLength={32000} onChange={e => { inputHistory.reset(); setDrafts(current => ({ ...current, [state?.threadId ?? '']: e.target.value })); }} readOnly={composerReadOnly} rows={1} /><div className="actions">{(state?.busy || state?.backgroundRun) ? <button key="stop" type="button" disabled={!connected || pending || state?.backgroundRun?.stopping} onClick={() => command('stop')}>{state?.backgroundRun?.stopping ? 'Stopping…' : 'Stop'}</button> : <button key="send" type="submit" aria-label="Send" disabled={!canSend}>{mobile ? '↑' : 'Send'}</button>}</div></form></footer>
       </section>
       {terminalOpened && <Suspense fallback={<p hidden={tab !== 'terminal'}>Opening terminal…</p>}><TerminalPane visible={tab === 'terminal'} /></Suspense>}
       {commandPreview && tab === 'preview' && <CommandPreview key={commandPreview} runId={commandPreview} close={clearJobDestination} />}

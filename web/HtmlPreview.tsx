@@ -36,7 +36,7 @@ export function PreviewButton({ artifact, open }: { artifact: HtmlArtifact; open
 export function HtmlPreviewPane({ artifacts, selected, select, visible }: {
   artifacts: HtmlArtifact[]; selected?: HtmlArtifact; select: OpenHtmlPreview; visible: boolean;
 }) {
-  return <section id="html-preview-pane" role="tabpanel" aria-labelledby="html-preview-tab" className="html-preview-pane" hidden={!visible}>
+  return <section id="html-preview-pane" role="tabpanel" aria-label="Preview" className="html-preview-pane" hidden={!visible}>
     {artifacts.length > 0 ? <div className="html-preview-toolbar">
       <label htmlFor="html-preview-file">HTML file</label>
       <select id="html-preview-file" value={selected?.downloadUrl ?? ''} onChange={event => {
