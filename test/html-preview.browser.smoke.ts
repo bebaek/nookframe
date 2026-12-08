@@ -79,7 +79,7 @@ test('static HTML previews open on demand, stay conversation-scoped and cannot l
   const browser = await chromium.launch({ executablePath: process.env.BROWSER_EXECUTABLE_PATH || undefined, headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
-    const previewTab = page.getByRole('tab', { name: 'Preview', exact: true });
+    const view = page.getByLabel('Workspace view', { exact: true });
     const iframe = page.locator('.html-preview-pane iframe');
     const requests: string[] = [];
     page.on('request', request => requests.push(request.url()));
@@ -94,9 +94,9 @@ test('static HTML previews open on demand, stay conversation-scoped and cannot l
     await page.reload();
     await commandPreview.getByText('<script>not HTML</script>', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Close job preview' }).click();
-    await previewTab.click();
+    await view.selectOption('preview');
     await page.getByText('No HTML files in this conversation yet.').waitFor();
-    await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+    await view.selectOption('chat');
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Make a report');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     const open = page.getByRole('button', { name: 'Preview quarterly.html', exact: true });
@@ -117,8 +117,8 @@ test('static HTML previews open on demand, stay conversation-scoped and cannot l
     assert.equal(await page.getByLabel('HTML file').locator('option').count(), 3);
     await page.getByLabel('HTML file').selectOption(second.url);
     await frame.getByRole('heading', { name: 'Summary' }).waitFor();
-    await page.getByRole('tab', { name: 'Chat', exact: true }).click();
-    await previewTab.click();
+    await view.selectOption('chat');
+    await view.selectOption('preview');
     await frame.getByRole('heading', { name: 'Summary' }).waitFor();
     await page.getByLabel('HTML file').selectOption(first.url);
     await heading.waitFor();
@@ -141,7 +141,7 @@ test('static HTML previews open on demand, stay conversation-scoped and cannot l
     await page.getByLabel('Thread', { exact: true }).selectOption(threadId);
     await page.getByRole('button', { name: 'Close controls', exact: true }).click();
     await heading.waitFor();
-    await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+    await view.selectOption('chat');
     await page.locator('input[type=file]').first().setInputFiles({ name: 'uploaded.html', mimeType: 'text/html', buffer: Buffer.from('<h1>Uploaded HTML</h1>') });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Here is my own draft');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
