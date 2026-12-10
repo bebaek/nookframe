@@ -71,6 +71,24 @@ test('create/update/delete use confirmed immutable previews, durable outcomes an
   } finally { f.clean(); }
 });
 
+test('yearly creates preview and submit a single series; other repeat inputs are rejected', async () => {
+  const f = fixture();
+  try {
+    await f.api.enable('personal', 'owned');
+    const event = { summary: 'Anniversary', start: { date: '2027-05-26' }, end: { date: '2027-05-27' }, repeat: 'yearly' };
+    for (const invalid of [{ ...event, repeat: 'daily' }, { ...event, recurrence: ['RRULE:FREQ=YEARLY'] }]) {
+      await assert.rejects(f.api.prepare('personal', 'owned', 'create', undefined, invalid), /INVALID_EVENT_INPUT/);
+    }
+    await assert.rejects(f.api.prepare('personal', 'owned', 'update', 'event', event), /INVALID_EVENT_INPUT/);
+    const op = await f.api.prepare('personal', 'owned', 'create', undefined, event);
+    assert.deepEqual(op.after?.recurrence, ['RRULE:FREQ=YEARLY']);
+    assert.equal(f.mutations, 0);
+    await f.api.apply(op.id, op.confirmation);
+    assert.deepEqual(JSON.parse(String(f.requests.at(-1)?.init?.body)), { id: op.eventId, summary: event.summary, start: event.start, end: event.end, recurrence: ['RRULE:FREQ=YEARLY'] });
+    assert.equal(f.mutations, 1);
+  } finally { f.clean(); }
+});
+
 test('uncertain and rejected submissions cannot be blindly retried, including after restart', async () => {
   for (const mode of ['network', 'conflict', 'server', 'bad-json']) {
     const f = fixture();

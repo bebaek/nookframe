@@ -572,7 +572,7 @@ across accounts. [calendarctl](calendar/README.md) provides private Google OAuth
 connection, calendar discovery and explicit selection, a live read-only agenda,
 and a chat skill. Opt-in single-event creation, editing, and deletion on owned
 calendars require additional consent, per-calendar write enablement, and a
-confirmed preview. Attendees and recurring-event writes are excluded. Background
+confirmed preview. Yearly series can be created, but series and instance edits/deletions and attendees are excluded. Background
 sync, caching, and UI are not yet implemented. See the [calendar MVP design](docs/calendar-mvp.md) for boundaries
 and delivery steps. Mail and Calendar can optionally use
 [shared Google connections](google/README.md): one client setup, incremental
