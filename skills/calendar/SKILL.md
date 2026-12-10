@@ -1,6 +1,6 @@
 ---
 name: calendar
-description: Manage calendars through calendarctl. Use for calendar discovery, agendas, and confirmed single-event creation, editing, or deletion on explicitly enabled owned calendars.
+description: Manage calendars through calendarctl. Use for calendar discovery, agendas, and confirmed creation of one-time or yearly events and editing or deletion of one-time events on explicitly enabled owned calendars.
 ---
 
 # Calendar
@@ -26,7 +26,7 @@ or credential file contents. Never change OAuth configuration to answer a query.
 
 ## Confirmed event changes
 
-Only single, ordinary events without attendees on owned calendars are supported.
+Create ordinary events without attendees on owned calendars. Only one-time events may be updated or deleted.
 Do not work around rejected recurring instances/series, invitations, conference
 links, special event types, or foreign organizers with raw API calls.
 
@@ -43,7 +43,7 @@ links, special event types, or foreign organizers with raw API calls.
   `events prepare-update ALIAS CALENDAR_ID EVENT_ID`, or
   `events prepare-delete ALIAS CALENDAR_ID EVENT_ID`. Create/update take a JSON
   object on stdin, not shell-interpolated content. Allowed fields: summary,
-  description, location, start, end. For timed boundaries supply RFC3339 dateTime
+  description, location, start, end. For create only, add `"repeat":"yearly"` for a Gregorian yearly series. Show the first date and explicitly say it repeats yearly with no end date when reviewing `RRULE:FREQ=YEARLY`. Do not use this for lunar anniversaries. For timed boundaries supply RFC3339 dateTime
   with offset and an explicit IANA timeZone. All-day boundaries use date only.
 - Show the account/calendar, action, exact before/after title, description,
   location, dates/times and time zone. Highlight deletion and exclusive all-day

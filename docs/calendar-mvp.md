@@ -9,7 +9,7 @@ it does not silently introduce cached coverage or background work. A separate
 opt-in single-event CRUD phase is now implemented; see the setup guide for
 write consent, owner-calendar allowlists, immutable previews, and confirmation.
 The read-only MVP boundaries below describe the original aggregation design;
-recurring-event writes, attendees, and calendar administration remain excluded.
+recurring-event writes other than yearly series creation, attendees, and calendar administration remain excluded.
 
 ## Goal and boundary
 

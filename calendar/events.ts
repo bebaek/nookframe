@@ -109,7 +109,7 @@ export class CalendarEvents {
   async prepare(name: string, calendar: string, action: Operation['action'], event?: string, input?: unknown) {
     return this.store.withWriteLock(name, async () => {
       if (!['create', 'update', 'delete'].includes(action)) return fail('INVALID_EVENT_OPERATION');
-      const patch = action === 'delete' ? null : validatePatch(input);
+      const patch = action === 'delete' ? null : validatePatch(input, action === 'create');
       await this.writable(name, calendar);
       const account = this.store.account(name);
       const before = action === 'create' ? null : await this.target(name, calendar, event ?? '');
@@ -171,9 +171,13 @@ export class CalendarEvents {
 function editable(value: Body) {
   return Object.fromEntries(['summary', 'description', 'location', 'start', 'end'].filter(k => value[k] !== undefined).map(k => [k, value[k]]));
 }
-function validatePatch(input: unknown): Body {
-  if (!object(input) || !Object.keys(input).length || Object.keys(input).some(k => !['summary', 'description', 'location', 'start', 'end'].includes(k))) return fail('INVALID_EVENT_INPUT');
+function validatePatch(input: unknown, creating: boolean): Body {
+  if (!object(input) || !Object.keys(input).length || Object.keys(input).some(k => !(creating && k === 'repeat' && input.repeat === 'yearly') && !['summary', 'description', 'location', 'start', 'end'].includes(k))) return fail('INVALID_EVENT_INPUT');
   for (const key of ['summary', 'description', 'location']) if (input[key] !== undefined && (typeof input[key] !== 'string' || input[key].length > (key === 'description' ? 10000 : 1000) || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(input[key]))) return fail('INVALID_EVENT_INPUT');
+  if (input.repeat === 'yearly') {
+    const { repeat, ...fields } = input;
+    return { ...fields, recurrence: ['RRULE:FREQ=YEARLY'] };
+  }
   return input;
 }
 function validateEvent(input: Body) {

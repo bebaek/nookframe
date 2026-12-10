@@ -39,7 +39,7 @@ No API retries, event writes, cached results, or background jobs are hidden behi
 these commands. Calendar names/titles/locations in output may contain private
 information: do not publish real output or operational logs.
 
-## Opt-in single-event writes
+## Opt-in event writes
 
 Normal account connection stays read-only. Request additional
 `calendar.events.owned` consent explicitly, then separately enable each owned
@@ -65,11 +65,19 @@ Example create input (synthetic; use the intended calendar's actual time zone):
 {"summary":"Appointment","start":{"dateTime":"2026-11-02T09:00:00-06:00","timeZone":"America/Chicago"},"end":{"dateTime":"2026-11-02T10:00:00-06:00","timeZone":"America/Chicago"}}
 ```
 
-Only summary, description, location, start, and end are accepted. Update uses a
+For a Gregorian anniversary, use date-only boundaries and `"repeat":"yearly"`:
+
+```json
+{"summary":"Anniversary","start":{"date":"2027-05-26"},"end":{"date":"2027-05-27"},"repeat":"yearly"}
+```
+
+The preview includes `RRULE:FREQ=YEARLY`: the event repeats every year from the start date with no end date. This does not convert lunar anniversaries. Google skips years without the date (e.g. February 29).
+
+Apart from this create-only option, only summary, description, location, start, and end are accepted. Update uses a
 partial object; time changes require a complete valid resulting range. Timed
 boundaries require explicit offsets matching the named time zone, including DST.
 All-day events use `{"date":"2026-11-02"}` and an exclusive end date. Attendees,
-recurrence/instances, foreign organizers, special event types, locked events, and
+changes to existing series or instances, foreign organizers, special event types, locked events, and
 conference links are excluded from writes. Default calendar reminders can still
 apply; writes request `sendUpdates=none`, not a guarantee of zero Google emails.
 
