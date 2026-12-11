@@ -10,7 +10,7 @@ case "$#:${1:-}" in
 esac
 
 if [[ "$OSTYPE" == linux* ]] && command -v apt-get >/dev/null; then
-  install=(apt-get install tmux jq ripgrep curl util-linux)
+  install=(apt-get install tmux jq ripgrep curl util-linux python-is-python3)
 elif [[ "$OSTYPE" == linux* ]] && command -v dnf >/dev/null; then
   # Accept Fedora's curl-minimal and util-linux-core providers too.
   install=(dnf install tmux jq ripgrep /usr/bin/curl /usr/bin/flock)
