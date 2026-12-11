@@ -14,7 +14,7 @@ test('native tools preview and install use the detected package manager', { skip
     env: { PATH: bin, CALLS: log }, encoding: 'utf8', timeout: 5000,
   });
   try {
-    const apt = 'apt-get install tmux jq ripgrep curl util-linux';
+    const apt = 'apt-get install tmux jq ripgrep curl util-linux python-is-python3';
     const dnf = 'dnf install tmux jq ripgrep /usr/bin/curl /usr/bin/flock';
     const prefix = process.getuid?.() === 0 ? '' : 'sudo ';
     stub('sudo', 'echo "sudo $*" >> "$CALLS"; exec "$@"');
