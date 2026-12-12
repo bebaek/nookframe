@@ -476,7 +476,17 @@ mailctl read personal:THREAD_ID
 `read` returns bounded conversation bodies plus attachment metadata. Plain text is
 preferred; HTML-only bodies are inert text, never rendered, and remote resources
 are never loaded. Encrypted mail is not decrypted. Attachments are downloaded as
-part of the original MIME message but are never extracted or executed.
+part of the original MIME message. To explicitly export one local Gmail attachment:
+
+```
+mailctl attachment list ACCOUNT MESSAGE_ID
+mailctl attachment export ACCOUNT MESSAGE_ID PART_ID --out NEW_FILE
+```
+
+Use the RFC `id` from `read`, not the thread reference. Choose the numeric part
+from `list`; the filename is untrusted display text. Export writes at most 10 MiB
+to a new private file in an existing trusted directory. It does not open the
+file, decrypt protected mail, or change the mailbox. No Zoho export is supported.
 
 Sync downloads **all IMAP-exposed folders**, including attachments, using
 `Patterns *` in the generated mbsync configuration and `mbsync -a`. This includes
