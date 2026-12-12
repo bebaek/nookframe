@@ -305,7 +305,7 @@ depend on remote image availability.
 Choose **Chat**, **Terminal**, **Preview**, or **Settings** from the header tabs
 or the mobile view picker. Press **Ctrl+Shift+Enter** (**⌘+Shift+Enter** on Mac)
 to switch between Chat and Terminal, even while typing in either view.
-In Chat, open **Thread & model** to switch or create threads or change the model.
+In Chat, open **Thread** to switch or create threads or change the model.
 The panel overlays the transcript rather than shrinking it. Close with its
 close button, Escape, or a click outside. A small context line identifies the
 active thread/model. The composer starts at one line, grows up to 144px, and keeps
@@ -378,7 +378,7 @@ The worker does not intercept requests or cache pages. Permission is requested
 only after clicking Enable. OS focus policies may prevent raising a window.
 There is no separate approval-needed or stalled-run detection yet.
 
-Inside **Chat → Thread & model**, use **Thread** to resume a conversation or **New thread** for a blank one.
+Inside **Chat → Thread**, use **Thread** to resume a conversation or **New thread** for a blank one.
 **Search threads**, above the selector, immediately filters titles and searches saved
 user/assistant message text after a short typing pause. Searches are case-insensitive;
 all words must match, and double quotes group an exact phrase. Up to 50 matching
@@ -811,7 +811,7 @@ Pi sessions launched in the terminal.
   before that point can leave no transcript; the interruption warning still works.
 - An RPC failure makes that thread unavailable; inspect/restart rather than silently
   resubmitting possibly accepted work. Other threads and `/healthz` stay available.
-- The **Model** selector in **Chat → Thread & model** uses pi's available model catalog. Changes are allowed
+- The **Model** selector in **Chat → Thread** uses pi's available model catalog. Changes are allowed
   only while idle, applied through RPC, and atomically saved in
   `workspace-sessions/.nookframe/<thread-filename-hash>/model.json`. The active model is
   shown in the header and shared only by tabs viewing that thread. Switching does not send a

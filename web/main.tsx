@@ -439,7 +439,8 @@ function App() {
     return () => window.removeEventListener('hashchange', openDestination);
   }, [signedIn, checkingAuth]);
 
-  const contextBar = <div className="conversation-context" title={state?.model}><span className="conversation-title">{threadTitle || (state?.threadId ? 'New thread (unsaved)' : 'Chat')}</span><span>{state?.model.split('/').at(-1)}</span>{!mobile && <button type="button" popoverTarget="chat-controls">Thread &amp; model</button>}{state && <button type="button" aria-expanded={usageThread === state.threadId} onClick={() => {
+  const threadButton = <button type="button" className="secondary" popoverTarget="chat-controls" aria-label="Thread & model" title="Thread & model">Thread</button>;
+  const contextBar = <div className="conversation-context" title={state?.model}><span className="conversation-title">{threadTitle || (state?.threadId ? 'New thread (unsaved)' : 'Chat')}</span><span>{state?.model.split('/').at(-1)}</span>{!mobile && threadButton}{state && <button type="button" aria-expanded={usageThread === state.threadId} onClick={() => {
     setUsageThread(usageThread === state.threadId ? undefined : state.threadId);
     if (mobile) { setTab('chat'); document.getElementById('chat-controls')?.hidePopover(); }
   }}>Usage{state.contextUsage && ` · ${state.contextUsage.percent?.toFixed(1) ?? '?'}% context`}</button>}</div>;
@@ -460,11 +461,10 @@ function App() {
       </nav>}
       {signedIn && mobile && <AgentPresence mobile threadId={state?.threadId} />}
       <span role="status" className={connected ? `badge online${mobile && !runStatus ? ' visually-hidden' : ''}` : 'badge'}>{connected ? runStatus || 'Ready' : signedIn ? 'Connecting…' : 'Locked'}</span>
-      {signedIn && mobile && tab === 'chat' && <button type="button" className="secondary" popoverTarget="chat-controls">Thread &amp; model</button>}
+      {signedIn && mobile && tab === 'chat' && threadButton}
     </header>
     {checkingAuth ? <main className="login"><p>Checking sign-in…</p>{error && <p role="status">{error}</p>}</main> : !signedIn ? <main className="login"><h2>Open your workspace</h2><p>This grants access to a shell and all files inside your container.</p><form onSubmit={event => { event.preventDefault(); void authenticate('login'); }}><label htmlFor="token">Access token</label><input id="token" type="password" autoComplete="current-password" value={token} onChange={e => setToken(e.target.value)} required /><button disabled={authPending}>Connect</button></form><small>Stay signed in on this browser for 30 days, including after redeployments. Use only trusted devices; cookies are required. The access token is not saved in browser storage.</small>{error && <p role="alert">{error}</p>}</main> : <>
       <main id="settings-pane" className="settings-pane" hidden={tab !== 'settings'} aria-label="Settings">
-      <h2>Settings</h2>
       <section aria-label="Agent notifications" className="notification-settings">
         <div className="notification-setting-row">
           <span>Notifications</span>
