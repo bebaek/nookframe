@@ -8,7 +8,10 @@ export type Schedule = { kind: 'once'; at: string } | { kind: 'weekly'; time: st
 export interface JobInput { name: string; prompt: string; schedule: Schedule; notify: 'always' | 'attention'; timeoutSeconds: number }
 export interface Job extends JobInput { id: string; revision: number; enabled: boolean; nextDueAt?: string | null; createdAt: string; updatedAt: string }
 export type RunStatus = 'queued' | 'running' | 'stopping' | 'completed' | 'cancelled' | 'timed_out' | 'failed' | 'uncertain';
-export interface JobRun { id: string; job: Job; status: RunStatus; scheduledFor?: string; createdAt: string; startedAt?: string; endedAt?: string; threadId?: string; cancelRequested?: boolean; summary?: string; findingKey?: string }
+type ExternalTask = Pick<Job, 'id' | 'prompt' | 'name' | 'timeoutSeconds' | 'notify'>;
+export class ExternalConflict extends Error {}
+export class ExternalCapacity extends Error {}
+export interface JobRun { id: string; externalKey?: string; job: Job | ExternalTask; status: RunStatus; scheduledFor?: string; createdAt: string; startedAt?: string; endedAt?: string; threadId?: string; cancelRequested?: boolean; summary?: string; findingKey?: string }
 interface Database { version: 1; jobs: Job[]; runs?: JobRun[] }
 export const activeRun = (run: JobRun) => ['queued', 'running', 'stopping', 'uncertain'].includes(run.status);
 const keys = ['name', 'prompt', 'schedule', 'notify', 'timeoutSeconds'];
@@ -55,9 +58,14 @@ export class JobStore {
       if (db.runs !== undefined && !Array.isArray(db.runs)) throw new Error('Invalid runs database');
       for (const run of db.runs ?? []) {
         if (!run || typeof run.id !== 'string' || !run.job || typeof run.job.id !== 'string' || !['queued', 'running', 'stopping', 'completed', 'cancelled', 'timed_out', 'failed', 'uncertain'].includes(run.status) || !Number.isFinite(Date.parse(run.createdAt)) || (run.cancelRequested !== undefined && typeof run.cancelRequested !== 'boolean') || (run.threadId !== undefined && typeof run.threadId !== 'string')) throw new Error('Invalid stored run');
-        const { id, revision, enabled, nextDueAt, createdAt, updatedAt, ...input } = run.job;
-        validateInput(input);
-        if (!Number.isInteger(revision) || revision < 1) throw new Error('Invalid run revision');
+        if (run.externalKey !== undefined) {
+          if (!/^[A-Za-z0-9:._-]{1,160}$/.test(run.externalKey) || run.job.id !== run.id || typeof run.job.prompt !== 'string' || !run.job.prompt.trim() || run.job.prompt.length > 20000 || run.job.timeoutSeconds !== 300 || run.job.notify !== 'always') throw new Error('Invalid external run');
+        } else {
+          if (!('revision' in run.job)) throw new Error('Missing run revision');
+          const { id, revision, enabled, nextDueAt, createdAt, updatedAt, ...input } = run.job;
+          validateInput(input);
+          if (!Number.isInteger(revision) || revision < 1) throw new Error('Invalid run revision');
+        }
       }
       if (new Set((db.runs ?? []).map(r => r.id)).size !== (db.runs ?? []).length) throw new Error('Duplicate run IDs');
       const ids = new Set<string>();
@@ -137,13 +145,29 @@ export class JobStore {
     if (!run) throw new Error('Run not found');
     return run;
   }
+  submitExternal(key: string, prompt: string) {
+    if (!/^[A-Za-z0-9:._-]{1,160}$/.test(key) || !prompt.trim() || prompt.length > 20000) throw new Error('Invalid run request');
+    return this.transaction(db => {
+      const runs = db.runs ??= [];
+      const existing = runs.find(r => r.externalKey === key);
+      if (existing) {
+        if (existing.job.prompt !== prompt) throw new ExternalConflict();
+        return { run: existing, added: false };
+      }
+      if (runs.filter(r => r.externalKey && activeRun(r)).length >= 16) throw new ExternalCapacity();
+      const id = randomUUID();
+      const run: JobRun = { id, externalKey: key, job: { id, name: 'External agent run', prompt, notify: 'always', timeoutSeconds: 300 }, status: 'queued', createdAt: new Date().toISOString() };
+      runs.push(run);
+      return { run, added: true };
+    }, result => result.added);
+  }
   requestRun(jobId: string, revision: number, requestId: string) {
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(requestId)) throw new Error('A UUID request ID is required');
     return this.transaction(db => {
       db.runs ??= [];
       const existing = db.runs.find(r => r.id === requestId);
       if (existing) {
-        if (existing.job.id !== jobId || existing.job.revision !== revision) throw new Error('Request ID already used for another job/revision');
+        if (!('revision' in existing.job) || existing.job.id !== jobId || existing.job.revision !== revision) throw new Error('Request ID already used for another job/revision');
         return existing;
       }
       const job = db.jobs.find(j => j.id === jobId);

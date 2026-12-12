@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { JobStore } from '../server/jobs/store.js';
 import { ThreadStore } from '../server/threads.js';
 
-test('native scheduled job uses restricted tools and hands its saved thread to installed Pi', { timeout: 30000 }, async t => {
+for (const external of [false, true]) test(`native job external=${external} uses restricted tools and hands its saved thread to installed Pi`, { timeout: 30000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'native-job-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const profile = join(root, 'agent'), sessions = join(root, 'sessions');
@@ -33,16 +33,27 @@ test('native scheduled job uses restricted tools and hands its saved thread to i
   const launcher = join(root, 'pi'), log = join(root, 'args');
   await writeFile(launcher, '#!/bin/sh\nprintf "%s\\n" "$@" >> "$TEST_ARGS"\nexec "$TEST_PI" "$@"\n', { mode: 0o700 });
   const jobs = new JobStore(join(root, 'jobs'));
-  const job = await jobs.create({ prompt: 'Reply with job OK', schedule: { kind: 'once', at: new Date(Date.now() + 2000).toISOString() } });
+  const token = 'external-job-test-token'.repeat(3), tokenFile = join(root, 'token');
+  await writeFile(tokenFile, token);
+  const job = external ? undefined : await jobs.create({ prompt: 'Reply with job OK', schedule: { kind: 'once', at: new Date(Date.now() + 2000).toISOString() } });
+  const reservation = createServer(); reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening');
+  const apiPort = (reservation.address() as { port: number }).port;
+  await new Promise<void>(resolve => reservation.close(() => resolve()));
+  const origin = `http://127.0.0.1:${apiPort}`;
+  const submit = () => fetch(origin + '/api/agent-runs', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'idempotency-key': 'fixture:123', 'content-type': 'application/json' }, body: JSON.stringify({ prompt: 'Reply with job OK' }) });
   const child = spawn(process.execPath, [resolve('dist/server/main.js')], { env: {
-    PATH: process.env.PATH, HOME: root, PORT: '0', NOOKFRAME_LOCAL_ACCESS: '1', NOOKFRAME_PI_MODE: 'existing', NOOKFRAME_PI_BIN: launcher, TEST_PI: cli, TEST_ARGS: log,
+    PATH: process.env.PATH, HOME: root, PORT: String(apiPort), PUBLIC_ORIGIN: origin, NOOKFRAME_AGENT_RUN_TOKEN_FILE: tokenFile, NOOKFRAME_LOCAL_ACCESS: '1', NOOKFRAME_PI_MODE: 'existing', NOOKFRAME_PI_BIN: launcher, TEST_PI: cli, TEST_ARGS: log,
     PI_CODING_AGENT_DIR: profile, PI_CODING_AGENT_SESSION_DIR: sessions, WORKSPACE_DIR: root, STATE_DIR: join(root, 'state'), NOOKFRAME_JOBS_DIR: jobs.directory, NOOKFRAME_JOBS_SLOT: 'test', NOOKFRAME_SLOT: 'test', PI_OFFLINE: '1', PI_TELEMETRY: '0',
   }, stdio: ['ignore', 'ignore', 'pipe'] });
   let stderr = ''; child.stderr.on('data', chunk => { stderr += chunk; });
   try {
     for (let i = 0; i < 90; i++) {
       assert.equal(child.exitCode, null, stderr);
-      const [run] = await jobs.runs(job.id);
+      if (external && !(await jobs.runs()).length) {
+        let response; try { response = await submit(); } catch { await delay(200); continue; }
+        assert.equal(response.status, 202);
+      }
+      const [run] = await jobs.runs(job?.id);
       if (run && !['queued', 'running', 'stopping'].includes(run.status)) {
         assert.equal(run.status, 'completed', JSON.stringify(run));
         assert.equal(run.summary, 'job OK');
@@ -52,6 +63,11 @@ test('native scheduled job uses restricted tools and hands its saved thread to i
         if ((await readFile(log, 'utf8')).split('\n').includes(file)) {
           assert.deepEqual(requests[0].tools.map((x: any) => x.function.name).sort(), ['find', 'grep', 'ls', 'read']);
           assert.match(await readFile(file, 'utf8'), /job OK/);
+          if (external) {
+            const replay = await submit(); assert.equal(replay.status, 202);
+            assert.deepEqual(await replay.json(), { run_id: run.id, status: 'completed', thread_url: '/#thread=' + run.threadId });
+            assert.equal((await jobs.runs()).length, 1); assert.equal(requests.length, 1);
+          }
           return;
         }
       }

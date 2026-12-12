@@ -14,6 +14,7 @@ import type { ZohoMail } from '../mail/zoho.js';
 import { MailError } from '../mail/store.js';
 import type { CommandRun, CommandStore } from './jobs/command-store.js';
 import { commandTarget } from './jobs/command-runner.js';
+import { agentRunsPath, type externalRuns } from './jobs/external-http.js';
 import { commandHttp, commandJobsPath } from './jobs/command-http.js';
 import { CALLBACK_PATH, CONTACTS_STATE_PREFIX, type CalendarOAuth } from '../calendar/oauth.js';
 import { CalendarError } from '../calendar/store.js';
@@ -32,7 +33,7 @@ import type { ModelOperations } from './model-operations.js';
 import { acceptsLocalRequest, validateLocalAccess } from './local-access.js';
 import type { OpenAIQuota } from '../shared/openai-quota.js';
 
-export function createApp(workspace: Workspace | Workspaces, config: { restartProbe?: () => { pid: number; status: 'idle' | 'busy' | 'unconfirmed' } | undefined; modelOperations?: ModelOperations; operations?: OperationsReader; openAIQuota?: () => Promise<OpenAIQuota>; presence?: PresenceStore; promptExamples?: string[]; localAccess?: boolean; token: string; origin: string; allowedOrigins?: string[]; webDir: string; terminal?: TerminalSession; stateDir?: string; mail?: MailOAuth; commandStore?: CommandStore; zoho?: ZohoMail; calendar?: CalendarOAuth; contacts?: CalendarOAuth }) {
+export function createApp(workspace: Workspace | Workspaces, config: { externalRuns?: ReturnType<typeof externalRuns>; restartProbe?: () => { pid: number; status: 'idle' | 'busy' | 'unconfirmed' } | undefined; modelOperations?: ModelOperations; operations?: OperationsReader; openAIQuota?: () => Promise<OpenAIQuota>; presence?: PresenceStore; promptExamples?: string[]; localAccess?: boolean; token: string; origin: string; allowedOrigins?: string[]; webDir: string; terminal?: TerminalSession; stateDir?: string; mail?: MailOAuth; commandStore?: CommandStore; zoho?: ZohoMail; calendar?: CalendarOAuth; contacts?: CalendarOAuth }) {
   if (config.token.length < 32) throw new Error('Access token must be at least 32 characters');
   const pool = workspace instanceof Workspaces ? workspace : undefined;
   pool?.takeovers.configureOrigin(config.origin);
@@ -71,6 +72,10 @@ export function createApp(workspace: Workspace | Workspaces, config: { restartPr
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
     if (config.localAccess && !acceptsLocalRequest(req, origin)) { res.writeHead(403).end(); return; }
+    if (req.url === agentRunsPath || req.url?.startsWith(`${agentRunsPath}/`)) {
+      if (!config.externalRuns) { res.writeHead(404).end(); return; }
+      await config.externalRuns(req, res); return;
+    }
     if ((config.calendar || config.contacts) && req.method === 'GET' && (req.url === CALLBACK_PATH || req.url?.startsWith(CALLBACK_PATH + '?'))) {
       // Cross-site OAuth return: single-use state + PKCE, not the Strict cookie.
       // Never log this URL or provider errors.
