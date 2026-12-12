@@ -49,7 +49,7 @@ export class Workspace {
   background(id: string, cancel: () => Promise<void>) {
     this.state.backgroundRun = { id, stopping: false };
     this.cancelBackground = cancel;
-    this.state.notice = 'Read-only background run. You can watch or stop it; continuation is available after shutdown.';
+    this.state.notice = 'Background run. You can watch or stop it; continuation is available after shutdown.';
     this.changed();
   }
   stoppingBackground() {
@@ -414,7 +414,7 @@ export class Workspace {
     writeFileSync(this.marker, new Date().toISOString(), { mode: 0o600 });
     this.finalSummary = '';
     this.state.busy = true;
-    this.state.notice = this.state.backgroundRun ? 'Read-only background run. Watch or Stop; continue after confirmed shutdown.' : '';
+    this.state.notice = this.state.backgroundRun ? 'Background run. Watch or Stop; continue after confirmed shutdown.' : '';
     this.changed();
     try {
       await this.setClientContext?.(context);

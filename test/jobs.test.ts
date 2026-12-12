@@ -15,7 +15,7 @@ test('job store persists, serializes writers and rejects stale changes', async t
   const store = new JobStore(dir);
   const jobs = await Promise.all(Array.from({ length: 8 }, () => new JobStore(dir).create(input)));
   assert.equal((await store.list()).length, 8);
-  assert.equal(jobs[0].enabled, false);
+  assert.equal(jobs[0].enabled, true);
   assert.equal((await stat(join(dir, 'jobs.json'))).mode & 0o777, 0o600);
   const job = await store.update(jobs[0].id, 1, { name: 'Updated' });
   assert.equal(job.revision, 2);
@@ -25,6 +25,25 @@ test('job store persists, serializes writers and rejects stale changes', async t
   await assert.rejects(store.get(job.id), /not found/);
   await writeFile(join(dir, 'jobs.json'), '{broken');
   await assert.rejects(store.create(input));
+});
+test('prompt + schedule coalesces downtime and commits its occurrence once across restart', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'jobs-due-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new JobStore(dir);
+  const job = await store.create({ prompt: 'Review my metrics', schedule: input.schedule });
+  assert.equal(job.name, job.prompt);
+  assert.equal(job.notify, 'always'); assert.equal(job.timeoutSeconds, 300);
+  const late = new Date(Date.parse(job.nextDueAt!) + 14 * 86400000);
+  await Promise.all([store.enqueueDue(late), new JobStore(dir).enqueueDue(late)]);
+  const [run] = await store.runs(job.id);
+  assert.equal(run.scheduledFor, job.nextDueAt);
+  await store.cancelRun(run.id);
+  assert.equal(await new JobStore(dir).enqueueDue(late), 0);
+  assert.equal((await store.runs()).length, 1);
+  const paused = await store.setEnabled(job.id, 1, false);
+  assert.equal(await store.enqueueDue(new Date(late.getTime() + 864000000)), 0);
+  await assert.rejects(store.setEnabled(job.id, 1, true), /changed/);
+  assert.ok((await store.setEnabled(job.id, paused.revision, true)).nextDueAt);
 });
 test('validation rejects unsafe or ambiguous configuration', () => {
   for (const patch of [{ enabled: true }, { timeoutSeconds: 0 }, { notify: 'never' }, { prompt: '' }, { schedule: { kind: 'once', at: '2030-01-01T08:00:00' } }, { schedule: { kind: 'once', at: '2030-02-30T08:00:00Z' } }, { schedule: { ...input.schedule, timezone: 'Not/AZone' } }, { schedule: { ...input.schedule, days: [1, 1] } }]) assert.throws(() => validateInput({ ...input, ...patch }));
@@ -46,8 +65,8 @@ test('CLI round trip and unsupported execution fail closed', async t => {
   const run = (...args: string[]) => promisify(execFile)(process.execPath, [resolve('dist/server/jobs/cli.js'), 'jobs', ...args], { env: { ...process.env, NOOKFRAME_JOBS_DIR: join(dir, 'state'), NOOKFRAME_JOBS_SLOT: 'test' } });
   const job = JSON.parse((await run('create', '--file', file)).stdout);
   assert.equal(JSON.parse((await run('show', job.id)).stdout).name, 'Health');
-  assert.equal(JSON.parse((await run('preview', job.id)).stdout).schedulingAvailable, false);
-  await assert.rejects(run('resume', job.id), /not implemented/);
+  assert.equal(JSON.parse((await run('preview', job.id)).stdout).schedulingAvailable, true);
+  await assert.rejects(run('resume', job.id), /Usage/);
   await assert.rejects(run('delete', job.id), /Usage/);
   const requestId = randomUUID();
   const queued = JSON.parse((await run('run', job.id, '--revision', '1', '--request-id', requestId)).stdout);

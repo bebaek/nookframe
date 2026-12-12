@@ -23,13 +23,13 @@ test('chat CLI: capabilities, JSON data input, revision conflicts and exact run 
     return { code, stdout, stderr };
   }
   const capabilities = JSON.parse((await call(['status'])).stdout);
-  assert.deepEqual(capabilities, { schedulingAvailable: false, notificationsAvailable: true, manualExecutionConfigured: true, configuredRunnerSlot: 'b', currentSlot: 'a', runnerLiveness: 'unknown', toolProfile: 'filesystem-read-only', tools: ['read', 'grep', 'find', 'ls'] });
+  assert.deepEqual(capabilities, { schedulingAvailable: true, notificationsAvailable: true, manualExecutionConfigured: true, configuredRunnerSlot: 'b', currentSlot: 'a', runnerLiveness: 'unknown', toolProfile: 'filesystem-read-only', tools: ['read', 'grep', 'find', 'ls'] });
   assert.equal(JSON.parse((await call(['status'], '', false)).stdout).manualExecutionConfigured, false);
   const created = await call(['create', '--file', '-'], JSON.stringify(input));
   assert.equal(created.code, 0, created.stderr);
   const job = JSON.parse(created.stdout);
   assert.equal(job.prompt, input.prompt);
-  assert.equal(job.enabled, false);
+  assert.equal(job.enabled, true);
   const updated = await call(['update', job.id, '--revision', '1', '--file', '-'], JSON.stringify({ name: 'New name' }));
   assert.equal(JSON.parse(updated.stdout).revision, 2);
   assert.equal((await call(['update', job.id, '--revision', '1', '--file', '-'], '{}')).code, 1);

@@ -92,7 +92,7 @@ test('view running thread, Stop, wait for exit, then continue using replacement 
     await view.workspace.prompt('Follow up');
     assert.equal(f.records[1].prompts, 1);
     assert.equal((await f.store.runs())[0].status, 'cancelled');
-    assert.equal((await f.store.get(f.job.id)).enabled, false);
+    assert.equal((await f.store.get(f.job.id)).enabled, true);
     assert.equal((await f.store.runs())[0].id, run.id);
     view.release();
   } finally { await f.close(); }
