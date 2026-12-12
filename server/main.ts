@@ -7,7 +7,7 @@ import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ConfirmedRpcClient, backgroundArgs } from './jobs/agent.js';
 import { JobStore, activeRun } from './jobs/store.js';
-import { externalRuns } from './jobs/external-http.js';
+import { externalRuns, listenSelfRuns } from './jobs/external-http.js';
 import { JobRunner } from './jobs/runner.js';
 import { CommandStore } from './jobs/command-store.js';
 import { CommandRunner } from './jobs/command-runner.js';
@@ -123,6 +123,7 @@ const app = createApp(workspace, {
   }, stateDir),
 });
 await jobRunner?.start();
+const closeSelfRuns = jobRunner && process.platform === 'linux' ? await listenSelfRuns(jobStore, draining) : undefined;
 await commandRunner?.start();
 app.server.listen(port, host, () => {
   if (localAccess) console.warn('Local tokenless access enabled: local users and forwarded connections have shell-equivalent access. Do not proxy or tunnel this listener.');
@@ -137,7 +138,7 @@ async function shutdown() {
     modelOperations.close();
     await Promise.all([app.close(), commandRunner?.close()]);
     commandStore?.close();
-    await jobRunner?.close(); await workspace.close();
+    await closeSelfRuns?.(); await jobRunner?.close(); await workspace.close();
   }
   finally { clearTimeout(deadline); process.exit(0); }
 }

@@ -5,31 +5,46 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import sys
 import time
 from urllib.parse import urlsplit
 
 
+class UnixConnection(http.client.HTTPConnection):
+    def __init__(self, path):
+        super().__init__('localhost', timeout=10)
+        self.path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.path)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--origin', required=True)
+    transport = parser.add_mutually_exclusive_group(required=True)
+    transport.add_argument('--origin')
+    transport.add_argument('--socket')
     parser.add_argument('--name', required=True)
     parser.add_argument('--prompt-file', type=Path, required=True)
     parser.add_argument('--occurrence', default=os.getenv('TRIGGER_TIMER_REALTIME_USEC'))
     args = parser.parse_args()
     if not re.fullmatch(r'[a-zA-Z0-9_-]{1,64}', args.name) or not re.fullmatch(r'[0-9]{1,20}', args.occurrence or ''):
         parser.error('a stable timer name and original occurrence (microseconds) are required')
-    origin = urlsplit(args.origin)
-    if origin.scheme not in ('http', 'https') or not origin.hostname or origin.username or origin.password or origin.query or origin.fragment or origin.path not in ('', '/'):
+    origin = urlsplit(args.origin or '')
+    if args.origin and (origin.scheme not in ('http', 'https') or not origin.hostname or origin.username or origin.password or origin.query or origin.fragment or origin.path not in ('', '/')):
         parser.error('expected an HTTP(S) origin')
     if origin.scheme == 'http' and origin.hostname not in ('127.0.0.1', 'localhost', '::1'):
         parser.error('HTTPS required off loopback')
-    token = (Path(os.environ['CREDENTIALS_DIRECTORY']) / 'agent-run-token').read_text().strip()
     prompt = args.prompt_file.read_text(encoding='utf-8')
     body = json.dumps({'prompt': prompt, 'notify': 'on_completion'}, ensure_ascii=False).encode()
-    headers = {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json', 'Idempotency-Key': args.name + ':' + args.occurrence}
+    headers = {'Content-Type': 'application/json', 'Idempotency-Key': args.name + ':' + args.occurrence}
+    if args.origin:
+        headers['Authorization'] = 'Bearer ' + (Path(os.environ['CREDENTIALS_DIRECTORY']) / 'agent-run-token').read_text().strip()
     for attempt in range(3):
-        conn = (http.client.HTTPSConnection if origin.scheme == 'https' else http.client.HTTPConnection)(origin.hostname, origin.port, timeout=10)
+        conn = UnixConnection(args.socket) if args.socket else (http.client.HTTPSConnection if origin.scheme == 'https' else http.client.HTTPConnection)(origin.hostname, origin.port, timeout=10)
         try:
             conn.request('POST', '/api/agent-runs', body, headers)
             response = conn.getresponse()

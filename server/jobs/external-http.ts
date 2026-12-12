@@ -1,5 +1,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { chmod, lstat, mkdir, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import { once } from 'node:events';
 import { JobStore, ExternalCapacity, ExternalConflict } from './store.js';
 
 export const agentRunsPath = '/api/agent-runs';
@@ -9,11 +12,38 @@ const digest = (s: string) => createHash('sha256').update(s).digest();
 export function externalRuns(store: JobStore, secret: string, draining: () => boolean) {
   if (!/^[A-Za-z0-9_-]{43,128}$/.test(secret)) throw new Error('Expected a dedicated base64url agent-runs token (at least 32 random bytes)');
   const expected = digest(secret);
+  return runHandler(store, draining, req => {
+    const bearer = /^Bearer ([A-Za-z0-9_-]{43,128})$/.exec(req.headers.authorization ?? '');
+    return !!bearer && timingSafeEqual(expected, digest(bearer[1]));
+  });
+}
+
+// Call only while holding the exclusive runner lease for this store. The
+// private directory protects the socket even between listen() and chmod().
+export async function listenSelfRuns(store: JobStore, draining: () => boolean) {
+  const dir = join(store.directory, 'self');
+  await mkdir(dir, { mode: 0o700, recursive: true });
+  const owner = process.getuid!();
+  const info = await lstat(dir);
+  if (!info.isDirectory() || info.uid !== owner || (info.mode & 0o077)) throw new Error('Agent-run socket directory must be private and owner-only');
+  const path = join(dir, 'runs.sock');
+  if (Buffer.byteLength(path) > 103) throw new Error('Agent-run socket path too long; shorten NOOKFRAME_JOBS_DIR');
+  const old = await lstat(path).catch(e => { if (e.code !== 'ENOENT') throw e; });
+  if (old) {
+    if (!old.isSocket() || old.uid !== owner) throw new Error('Unexpected agent-run socket path');
+    await unlink(path);
+  }
+  const server = createServer(runHandler(store, draining, () => true));
+  server.listen(path); await once(server, 'listening');
+  await chmod(path, 0o600);
+  return () => new Promise<void>((resolve, reject) => { server.close(err => err ? reject(err) : resolve()); server.closeAllConnections(); });
+}
+
+function runHandler(store: JobStore, draining: () => boolean, authorized: (req: IncomingMessage) => boolean) {
   return async (req: IncomingMessage, res: ServerResponse) => {
     const send = (status: number, data?: unknown) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(data));
     if (req.headers.origin !== undefined || req.headers.cookie !== undefined) return send(403);
-    const bearer = /^Bearer ([A-Za-z0-9_-]{43,128})$/.exec(req.headers.authorization ?? '');
-    if (!bearer || !timingSafeEqual(expected, digest(bearer[1]))) return send(401);
+    if (!authorized(req)) return send(401);
     try {
       let run;
       if (req.method === 'POST' && req.url === agentRunsPath) {

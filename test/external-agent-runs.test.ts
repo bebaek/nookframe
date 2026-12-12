@@ -5,10 +5,10 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { externalRuns } from '../server/jobs/external-http.js';
+import { externalRuns, listenSelfRuns } from '../server/jobs/external-http.js';
 import { JobStore } from '../server/jobs/store.js';
 
 test('timer helper submits once across retries; API is scoped and key survives reopening the store', async t => {
@@ -39,5 +39,14 @@ test('timer helper submits once across retries; API is scoped and key survives r
   const job = await store.create({ prompt: 'private', schedule: { kind: 'once', at: '2030-01-01T00:00:00Z' } });
   const internal = await store.requestRun(job.id, job.revision, randomUUID());
   assert.equal((await fetch(url + '/' + internal.id, { headers })).status, 404);
+  const close = await listenSelfRuns(store, () => false);
+  try {
+    const socket = join(dir, 'self', 'runs.sock');
+    assert.equal((await stat(socket)).mode & 0o777, 0o600);
+    assert.equal((await stat(join(dir, 'self'))).mode & 0o777, 0o700);
+    const local = await promisify(execFile)('python3', ['skills/systemd-timer/submit.py', '--socket', socket, '--name', 'demo', '--prompt-file', join(dir, 'prompt'), '--occurrence', '12345'], { env: { PATH: process.env.PATH } });
+    assert.equal(local.stdout, a.stdout); // Same ledger, no credentials, no duplicate.
+    assert.equal((await fetch(url)).status, 401); // TCP still checks credentials.
+  } finally { await close(); }
   draining = true; assert.equal((await post(body)).status, 503);
 });
