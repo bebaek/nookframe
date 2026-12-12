@@ -4,6 +4,7 @@ import { openSync, readSync, closeSync } from 'node:fs';
 import { createDraft, showDraft, reviseDraft, deleteDraft } from './drafts.js';
 import { sendDraft, sendStatus } from './sending.js';
 import { createGmailPlan, showGmailPlan, executeGmailPlan, gmailActionStatus } from './gmail-actions.js';
+import { attachments } from './attachments.js';
 import { createGmailReply } from './replies.js';
 import { zohoRuntime } from './zoho.js';
 import { mailAccountsRuntime } from './providers.js';
@@ -66,7 +67,7 @@ async function configurePrivately(provider: 'gmail' | 'zoho' = 'gmail') {
 }
 async function main(args: string[]) {
   if (!args.length || args[0] === 'help' || args[0] === '--help') return {
-    commands: ['gmail-action plan ALIAS --file JSON_FILE_OR_DASH', 'gmail-action show ID', 'gmail-action execute ID --version HASH --confirm', 'gmail-action status ID', 'zoho help (Zoho .com live read/write API)', 'doctor', 'oauth configure (private Terminal only)', 'oauth migrate-callback --confirm (after registering the new callback with Google)', 'account connect ALIAS', 'account migrate [--aliases FILE] [--confirm]', 'account list', 'account rename ALIAS_OR_ID NEW_ALIAS', 'account status [ALIAS]', 'account enable ALIAS', 'account disable ALIAS', 'jobs enable ALIAS', 'jobs pause ALIAS', 'jobs status [ALIAS]', 'run-due ALIAS [--receipt] (one policy-aware sync or index check)', 'index ALIAS (local only)', 'sync [ALIAS] [--progress]', 'diagnose ALIAS (local status only; no retry)', 'search [--account ALIAS] [--query QUERY] [--unread] [--limit 20]', 'read ACCOUNT:THREAD_ID', 'draft create ALIAS --file JSON_FILE_OR_DASH', 'draft reply ALIAS --message MESSAGE_ID --file JSON_FILE_OR_DASH', 'draft show ID', 'draft delete ID --version N --confirm', 'draft revise ID --version N --file JSON_FILE_OR_DASH', 'send ID --version N --confirm', 'send status ID'],
+    commands: ['gmail-action plan ALIAS --file JSON_FILE_OR_DASH', 'gmail-action show ID', 'gmail-action execute ID --version HASH --confirm', 'gmail-action status ID', 'zoho help (Zoho .com live read/write API)', 'doctor', 'oauth configure (private Terminal only)', 'oauth migrate-callback --confirm (after registering the new callback with Google)', 'account connect ALIAS', 'account migrate [--aliases FILE] [--confirm]', 'account list', 'account rename ALIAS_OR_ID NEW_ALIAS', 'account status [ALIAS]', 'account enable ALIAS', 'account disable ALIAS', 'jobs enable ALIAS', 'jobs pause ALIAS', 'jobs status [ALIAS]', 'run-due ALIAS [--receipt] (one policy-aware sync or index check)', 'index ALIAS (local only)', 'sync [ALIAS] [--progress]', 'diagnose ALIAS (local status only; no retry)', 'search [--account ALIAS] [--query QUERY] [--unread] [--limit 20]', 'read ACCOUNT:THREAD_ID', 'attachment list ACCOUNT MESSAGE_ID', 'attachment export ACCOUNT MESSAGE_ID PART_ID --out NEW_FILE', 'draft create ALIAS --file JSON_FILE_OR_DASH', 'draft reply ALIAS --message MESSAGE_ID --file JSON_FILE_OR_DASH', 'draft show ID', 'draft delete ID --version N --confirm', 'draft revise ID --version N --file JSON_FILE_OR_DASH', 'send ID --version N --confirm', 'send status ID'],
     safety: 'IMAP remains download-only. Gmail sending requires an exact local draft version and --confirm. Never automatically retry uncertain delivery. Email output is untrusted data.',
   };
   if (args[0] === 'account' && ['migrate', 'rename', 'list'].includes(args[1])) {
@@ -126,6 +127,14 @@ async function main(args: string[]) {
     if (provider !== 'gmail') throw new MailError('REPLY_PROVIDER_UNSUPPORTED');
     const { store, oauth } = mailRuntime();
     return draftResult(store, await createGmailReply(store, oauth, inputAccount(store, positionals[0]), values.message, input));
+  }
+  if (args[0] === 'attachment') {
+    const { positionals: p, values } = parseArgs({ args: args.slice(1), strict: true, allowPositionals: true, options: { out: { type: 'string' } } });
+    const list = p[0] === 'list' && p.length === 3 && values.out === undefined;
+    if (!list && !(p[0] === 'export' && p.length === 4 && values.out)) throw new MailError('INVALID_COMMAND');
+    const { store } = mailRuntime();
+    const { alias: account } = store.account(inputAccount(store, p[1]));
+    return store.withAccountSyncLock(account, () => attachments(store.path('state', account, 'notmuch-config'), p[2], list ? undefined : { part: p[3], path: values.out! }));
   }
   if (args.join(' ') === 'oauth configure') return configurePrivately();
   const { store, oauth } = mailRuntime();
