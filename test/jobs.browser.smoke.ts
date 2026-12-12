@@ -84,7 +84,7 @@ test('background thread: two viewers, Stop, confirmed shutdown and same-thread c
       assert.equal(await page.getByRole('button', { name: 'Send', exact: true }).isEnabled(), true);
     }
     assert.deepEqual(profiles, [true, false]);
-    await b.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+    await b.getByRole('button', { name: 'Thread & model', exact: true }).click();
     await b.getByRole('button', { name: 'Release thread', exact: true }).click();
     await b.getByText('Close other tabs viewing this thread on this slot before releasing it', { exact: true }).waitFor();
     assert.equal(await b.getByLabel('Thread', { exact: true }).inputValue(), threadId);
@@ -96,7 +96,7 @@ test('background thread: two viewers, Stop, confirmed shutdown and same-thread c
     assert.equal((await store.runs())[0].status, 'cancelled');
     await b.getByRole('button', { name: 'Stop', exact: true }).click();
     await b.getByText('Ready', { exact: true }).waitFor();
-    await b.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+    await b.getByRole('button', { name: 'Thread & model', exact: true }).click();
     await b.getByRole('button', { name: 'Release thread', exact: true }).click();
     await b.getByText('Thread released. You can open it on another slot now.', { exact: true }).waitFor();
     assert.equal(await b.getByLabel('Thread', { exact: true }).inputValue(), '');
@@ -106,7 +106,7 @@ test('background thread: two viewers, Stop, confirmed shutdown and same-thread c
     const fresh = await b.getByLabel('Thread', { exact: true }).inputValue();
     assert.ok(fresh && fresh !== threadId, 'refresh opens a new chat, not the released thread');
     assert.deepEqual(profiles, [true, false, false]);
-    await b.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+    await b.getByRole('button', { name: 'Thread & model', exact: true }).click();
     await b.getByLabel('Thread', { exact: true }).selectOption(threadId);
     await b.waitForFunction(id => document.querySelector<HTMLSelectElement>('#thread')?.value === id, threadId);
     assert.deepEqual(profiles, [true, false, false, false]);

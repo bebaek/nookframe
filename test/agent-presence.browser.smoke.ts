@@ -43,7 +43,7 @@ test('browser shows cross-run conflicts, stale warnings, and escaped summaries',
     assert.equal(await panel.getByRole('alert').count(), 0);
     await page.route('**/agent-presence', route => route.fulfill({ status: 503, body: '' }));
     await panel.getByText('Agent presence unavailable', { exact: false }).waitFor();
-    await page.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+    await page.getByLabel('Workspace view', { exact: true }).selectOption('settings');
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await page.getByLabel('Access token').waitFor();
     assert.equal(await panel.count(), 0);

@@ -67,7 +67,9 @@ test('attention notifications: opt-in, focused suppression, deduplication, click
       });
     });
     await page.goto(`http://127.0.0.1:${address.port}`);
-    await page.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+    const settings = page.getByRole('tab', { name: 'Settings', exact: true });
+    const chat = page.getByRole('tab', { name: 'Chat', exact: true });
+    await settings.waitFor();
     const count = () => page.evaluate(() => (window as any).notifications.length);
     async function run(id: string) {
       for (const busy of [true, false, false]) {
@@ -81,14 +83,17 @@ test('attention notifications: opt-in, focused suppression, deduplication, click
     await run('b'); assert.equal(await count(), 0, 'no notification before opt-in');
     assert.ok(focusReports.some(report => report.threadId === 'a' && report.focused), 'focused chat reported to server');
     assert.equal(await page.evaluate(() => (window as any).permissionRequests), 0);
+    await settings.click();
     await page.getByRole('button', { name: 'Enable notifications', exact: true }).click();
     await page.getByRole('button', { name: 'Disable notifications', exact: true }).waitFor();
+    await chat.click();
     await run('a'); assert.equal(await count(), 0, 'focused active conversation is silent');
     await run('b'); assert.equal(await count(), 1, 'other conversation notifies once');
     assert.equal(await page.evaluate(() => JSON.stringify((window as any).notifications).includes('Private')), false);
     await page.evaluate(() => (window as any).notifications[0].onclick());
     await page.waitForFunction(() => location.hash === '#thread=b');
     await page.evaluate(() => { (window as any).fixtureFocus = false; window.dispatchEvent(new Event('blur')); });
+    await settings.click();
     const summaryToggle = page.getByRole('button', { name: 'Show response summary', exact: true });
     assert.equal(await summaryToggle.getAttribute('aria-pressed'), 'false');
     for (const width of [360, 960]) {
@@ -121,7 +126,7 @@ test('attention notifications: opt-in, focused suppression, deduplication, click
       });
     });
     await other.goto(`http://127.0.0.1:${address.port}/#thread=b`);
-    await other.getByRole('button', { name: 'Workspace controls', exact: true }).waitFor();
+    await other.getByRole('tab', { name: 'Settings', exact: true }).waitFor();
     await run('b'); assert.equal(await count(), 2, 'another focused tab reading the same chat suppresses fallback notifications');
     await run('a'); assert.equal(await count(), 3, 'focused tab on a different chat does not suppress');
     await other.evaluate(() => { (window as any).fixtureFocus = false; });
@@ -131,12 +136,14 @@ test('attention notifications: opt-in, focused suppression, deduplication, click
     await run('b'); assert.equal(await count(), 5, 'closed matching tab does not leave stale focus');
     assert.equal(focusReports.at(-1)?.focused, false, 'blur immediately clears foreground suppression');
     assert.equal(focusReports.at(-1)?.threadId, 'b');
+    await chat.click();
     await page.evaluate(() => { (window as any).fixtureFocus = true; window.dispatchEvent(new Event('focus')); });
     await run('b'); assert.equal(await count(), 5, 'returning to focused chat is silent');
     assert.equal(focusReports.at(-1)?.focused, true);
     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
     await page.waitForTimeout(40);
     assert.equal(focusReports.at(-1)?.focused, false, 'page exit clears foreground suppression');
+    await settings.click();
     await page.getByRole('button', { name: 'Disable notifications', exact: true }).click();
     await run('a'); assert.equal(await count(), 5);
     assert.equal(await page.evaluate(() => (window as any).notifications.every((n: any) => n.closed)), true);
@@ -147,7 +154,7 @@ test('attention notifications: opt-in, focused suppression, deduplication, click
     await page.context().grantPermissions(['notifications']);
     await page.evaluate(() => localStorage.setItem('fixtureRealWorker', 'true'));
     await page.reload();
-    await page.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+    await settings.click();
     await page.getByRole('button', { name: 'Enable notifications', exact: true }).click();
     await page.evaluate(() => navigator.serviceWorker.ready);
     const worker = page.context().serviceWorkers()[0];
@@ -162,7 +169,7 @@ test('attention notifications: opt-in, focused suppression, deduplication, click
       });
     });
     await reader.goto(`http://127.0.0.1:${address.port}/#thread=a`);
-    await reader.getByRole('button', { name: 'Workspace controls', exact: true }).waitFor();
+    await reader.getByRole('tab', { name: 'Settings', exact: true }).waitFor();
     await run('a');
     assert.equal(await page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).length), 0,
       'another focused tab reading the same chat suppresses worker notifications');
@@ -181,7 +188,9 @@ test('attention notifications: opt-in, focused suppression, deduplication, click
       await Promise.all(work);
     })()`);
     await page.waitForFunction(() => location.hash === '#thread=a');
+    await settings.click();
     await page.getByRole('button', { name: 'Disable notifications', exact: true }).click();
+    await chat.click();
     await page.waitForFunction(async () => (await (await navigator.serviceWorker.ready).getNotifications()).length === 0);
     // Discovery must return live React selection even with notifications disabled
     // and the URL deliberately stale (SPA navigation may outpace client metadata).

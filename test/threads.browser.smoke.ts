@@ -52,7 +52,7 @@ test('mobile threads: real RPC histories, tab-local selection, URL reload, per-t
     for (const page of [a, b]) page.on('pageerror', error => errors.push(error.message));
     async function login(page: Page) {
       await page.goto(`${origin}/#thread=${encodeURIComponent(first)}`);
-      await page.getByLabel('Access token').or(page.getByRole('button', { name: 'Workspace controls', exact: true })).first().waitFor();
+      await page.getByLabel('Access token').or(page.getByRole('button', { name: 'Thread & model', exact: true })).first().waitFor();
       if (await page.getByLabel('Access token').isVisible()) {
         await page.getByLabel('Access token').fill(token);
         await page.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -65,7 +65,7 @@ test('mobile threads: real RPC histories, tab-local selection, URL reload, per-t
     await login(a); await login(b); await selected(a, first);
     await a.getByText('Reply to First conversation', { exact: true }).waitFor();
     await a.getByLabel('Message', { exact: true }).fill('Draft for first');
-    await b.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+    await b.getByRole('button', { name: 'Thread & model', exact: true }).click();
     await b.getByLabel('Search threads', { exact: true }).fill('rollback');
     const results = b.getByRole('list', { name: 'Thread search results' });
     await results.getByText(/searchable rollback details/).waitFor();
@@ -80,7 +80,7 @@ test('mobile threads: real RPC histories, tab-local selection, URL reload, per-t
     await b.getByText('Reply to Second conversation · searchable rollback details', { exact: true }).waitFor();
     assert.equal(await a.getByLabel('Message', { exact: true }).inputValue(), 'Draft for first');
     await b.getByLabel('Message', { exact: true }).fill('Draft for second');
-    await a.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+    await a.getByRole('button', { name: 'Thread & model', exact: true }).click();
     await a.getByLabel('Thread', { exact: true }).selectOption(second);
     await selected(a, second);
     assert.equal(await a.getByLabel('Message', { exact: true }).inputValue(), '');
@@ -113,7 +113,7 @@ test('mobile threads: real RPC histories, tab-local selection, URL reload, per-t
       };
     }), { token, first, empty });
     assert.match(stale, /selected thread changed/);
-    await a.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+    await a.getByRole('button', { name: 'Thread & model', exact: true }).click();
     await a.getByLabel('Thread', { exact: true }).selectOption(second);
     await a.getByRole('button', { name: 'Close controls', exact: true }).click();
     await selected(a, second);
@@ -121,7 +121,7 @@ test('mobile threads: real RPC histories, tab-local selection, URL reload, per-t
     assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await mkdir('.local', { recursive: true });
     await a.screenshot({ path: '.local/threads-mobile-smoke.png', fullPage: false });
-    await a.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+    await a.getByRole('button', { name: 'Thread & model', exact: true }).click();
     a.once('dialog', dialog => void dialog.dismiss());
     await a.getByRole('button', { name: 'Delete thread', exact: true }).click();
     await selected(a, second);

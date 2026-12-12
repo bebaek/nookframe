@@ -17,7 +17,7 @@ by a browser are never reclaimed. If all slots are occupied, close an idle tab o
 wait for background work to finish. Reopening a reclaimed thread reloads its JSONL.
 
 To transfer an idle thread to another slot immediately, choose **Release thread**
-under Workspace controls on the owning slot. This stops its agent, confirms exit,
+under **Chat → Thread** on the owning slot. This stops its agent, confirms exit,
 and releases ownership without the idle timeout. Saved messages, preferences,
 and job history are kept. Release is refused while work is active, ownership is
 uncertain, or another tab/lease is viewing the thread on that slot. Close other

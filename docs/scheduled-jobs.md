@@ -123,7 +123,7 @@ this handoff—background ownership is relinquished by process exit without an
 unlocked interval in which another server could start a writer. Following up uses
 normal interactive permissions. The original run status and summary stay immutable.
 To move this completed thread to another slot, close other viewers and choose
-**Release thread** in Workspace controls on the owning slot. This stops the idle
+**Release thread** in **Chat → Thread** on the owning slot. This stops the idle
 interactive agent and releases its lock immediately; it does not delete the
 conversation or change the job/run. Running, stopping, and uncertain jobs cannot
 be explicitly released.

@@ -102,7 +102,7 @@ test('mobile reading chrome follows gestures, preserves the reading anchor, and 
     await visible();
     await input.fill('');
     await input.blur();
-    await page.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+    await page.getByRole('button', { name: 'Thread & model', exact: true }).click();
     await wheel(80);
     await visible();
     await page.getByRole('button', { name: 'Close controls', exact: true }).click();
