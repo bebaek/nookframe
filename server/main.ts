@@ -67,19 +67,18 @@ const jobStore = new JobStore(resolve(process.env.NOOKFRAME_JOBS_DIR ?? join(sta
 const restartMarker = (existingPi || process.env.NOOKFRAME_NATIVE_SERVICE === '1') && process.env.XDG_RUNTIME_DIR ? join(process.env.XDG_RUNTIME_DIR, 'nookframe-restart', String(process.pid)) : undefined;
 const draining = () => !!restartMarker && existsSync(restartMarker);
 const draftModel = () => newThreadModel(stateDir, agentDir, process.env, !!existingPi);
-const workspace = new Workspaces(threads, threads.id(initialThread), (file, threadStateDir, background, newlyCreated) => {
-  // Even in native mode, jobs use the pinned, parent-guarded worker: arbitrary
-  // installed CLI versions need not enforce the same background tool flags.
-  // finishBackground reopens this native session with the installed Pi.
+const workspace = new Workspaces(threads, threads.id(initialThread), (file, threadStateDir, background, newlyCreated, chatAccess) => {
+  // Only trusted same-user socket submissions launch with the interactive profile.
+  const restricted = background && !chatAccess;
   // Native Pi restores each session's model and project defaults itself. Do not
   // replace them with Nookframe's global profile fallback on every resume.
   const selection = existingPi ? { source: 'pi' as const } : selectThreadModel(stateDir, threadStateDir, agentDir, process.env, newlyCreated);
   const client = new ConfirmedRpcClient({
-    cliPath: background ? fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './jobs/pi-worker.ts' : './jobs/pi-worker.js', import.meta.url)) : cliPath, cwd: threads.workingDirectory(file),
-    env: { ...(existingPi && !background ? { NOOKFRAME_PI_EXECUTABLE: existingPi.executable } : {}), NOOKFRAME_TMUX_SOCKET: terminalSocketPath(stateDir), NOOKFRAME_PRESENCE_DIR: background ? '' : presenceDir, NOOKFRAME_PRESENCE_THREAD_ID: threads.id(file), NOOKFRAME_JOBS_DIR: jobStore.directory, NOOKFRAME_IMAGE_STATE_DIR: stateDir, NOOKFRAME_IMAGE_THREAD_ID: threads.id(file), PI_CODING_AGENT_DIR: agentDir, PI_TELEMETRY: '0', MAIL_DIR: mailStore.root, CALENDAR_DIR: calendar.store.root, GOOGLE_DIR: calendar.store.google?.root ?? '', PUBLIC_ORIGIN: publicOrigin },
+    cliPath: background && (restricted || !existingPi) ? fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './jobs/pi-worker.ts' : './jobs/pi-worker.js', import.meta.url)) : cliPath, cwd: threads.workingDirectory(file),
+    env: { ...(existingPi && !restricted ? { NOOKFRAME_PI_EXECUTABLE: existingPi.executable, ...(chatAccess ? { NOOKFRAME_PI_GUARD_PARENT: String(process.pid) } : {}) } : {}), NOOKFRAME_TMUX_SOCKET: terminalSocketPath(stateDir), NOOKFRAME_PRESENCE_DIR: restricted ? '' : presenceDir, NOOKFRAME_PRESENCE_THREAD_ID: threads.id(file), NOOKFRAME_JOBS_DIR: jobStore.directory, NOOKFRAME_IMAGE_STATE_DIR: stateDir, NOOKFRAME_IMAGE_THREAD_ID: threads.id(file), PI_CODING_AGENT_DIR: agentDir, PI_TELEMETRY: '0', MAIL_DIR: mailStore.root, CALENDAR_DIR: calendar.store.root, GOOGLE_DIR: calendar.store.google?.root ?? '', PUBLIC_ORIGIN: publicOrigin },
     provider: selection.model?.provider,
     model: selection.model?.id,
-    args: ['--session', file, '--session-dir', threads.sessionDirectory(file), ...(background ? backgroundArgs : [...extensionArgs, '--extension', fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './agent-presence-extension.ts' : './agent-presence-extension.js', import.meta.url)), '--extension', fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './client-context-extension.ts' : './client-context-extension.js', import.meta.url)), ...(existingPi ? [] : ['--no-approve']), '--skill', join(root, 'skills/mail/SKILL.md'), '--skill', join(root, 'skills/calendar/SKILL.md'), '--skill', join(root, 'skills/images/SKILL.md'), '--skill', join(root, 'skills/files/SKILL.md'), '--skill', join(root, 'skills/jobs/SKILL.md'), ...((process.platform === 'linux' && process.env.NOOKFRAME_NATIVE_SERVICE === '1' || process.platform === 'linux' && existingPi) ? ['--skill', join(root, 'skills/systemd-timer/SKILL.md')] : []), '--skill', join(root, 'skills/operations/SKILL.md')])],
+    args: ['--session', file, '--session-dir', threads.sessionDirectory(file), ...(restricted ? backgroundArgs : [...extensionArgs, '--extension', fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './agent-presence-extension.ts' : './agent-presence-extension.js', import.meta.url)), '--extension', fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './client-context-extension.ts' : './client-context-extension.js', import.meta.url)), ...(existingPi ? [] : ['--no-approve']), '--skill', join(root, 'skills/mail/SKILL.md'), '--skill', join(root, 'skills/calendar/SKILL.md'), '--skill', join(root, 'skills/images/SKILL.md'), '--skill', join(root, 'skills/files/SKILL.md'), '--skill', join(root, 'skills/jobs/SKILL.md'), ...((process.platform === 'linux' && process.env.NOOKFRAME_NATIVE_SERVICE === '1' || process.platform === 'linux' && existingPi) ? ['--skill', join(root, 'skills/systemd-timer/SKILL.md')] : []), '--skill', join(root, 'skills/operations/SKILL.md')])],
   });
   const controller = new Workspace(client, threadStateDir, selection, threads, true, background ? undefined : async context => {
     const disposition = await client.prompt(`/${clientContextCommand} ${JSON.stringify(context ?? null)}`);
@@ -88,7 +87,7 @@ const workspace = new Workspaces(threads, threads.id(initialThread), (file, thre
   return { workspace: controller, start: async () => {
     await client.start();
     if (existingPi) await verifyExistingPiRpc(client, file);
-    if (!background && !(await client.getCommands()).some(command => command.name === clientContextCommand && command.source === 'extension')) {
+    if (!restricted && !(await client.getCommands()).some(command => command.name === clientContextCommand && command.source === 'extension')) {
       throw new Error('Client context extension unavailable');
     }
   } };

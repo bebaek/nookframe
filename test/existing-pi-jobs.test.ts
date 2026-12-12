@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { JobStore } from '../server/jobs/store.js';
 import { ThreadStore } from '../server/threads.js';
 
-for (const external of [false, true]) test(`native job external=${external} uses restricted tools and hands its saved thread to installed Pi`, { timeout: 30000 }, async t => {
+for (const external of [false, true, 'self']) test(`native job external=${external} uses the expected profile and hands its thread to installed Pi`, { timeout: 30000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'native-job-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const profile = join(root, 'agent'), sessions = join(root, 'sessions');
@@ -49,7 +49,9 @@ for (const external of [false, true]) test(`native job external=${external} uses
   try {
     for (let i = 0; i < 90; i++) {
       assert.equal(child.exitCode, null, stderr);
-      if (external && !(await jobs.runs()).length) {
+      if (external === 'self' && !(await jobs.runs()).length) {
+        await jobs.submitExternal('fixture:local', 'Reply with job OK', true);
+      } else if (external && !(await jobs.runs()).length) {
         let response; try { response = await submit(); } catch { await delay(200); continue; }
         assert.equal(response.status, 202);
       }
@@ -61,9 +63,12 @@ for (const external of [false, true]) test(`native job external=${external} uses
         await threads.list();
         const file = threads.path(run.threadId!);
         if ((await readFile(log, 'utf8')).split('\n').includes(file)) {
-          assert.deepEqual(requests[0].tools.map((x: any) => x.function.name).sort(), ['find', 'grep', 'ls', 'read']);
+          const tools = requests[0].tools.map((x: any) => x.function.name).sort();
+          if (external === 'self') {
+            assert.ok(tools.includes('bash')); assert.ok(JSON.stringify(requests[0]).includes('skills/mail/SKILL.md'));
+          } else assert.deepEqual(tools, ['find', 'grep', 'ls', 'read']);
           assert.match(await readFile(file, 'utf8'), /job OK/);
-          if (external) {
+          if (external === true) {
             const replay = await submit(); assert.equal(replay.status, 202);
             assert.deepEqual(await replay.json(), { run_id: run.id, status: 'completed', thread_url: '/#thread=' + run.threadId });
             assert.equal((await jobs.runs()).length, 1); assert.equal(requests.length, 1);

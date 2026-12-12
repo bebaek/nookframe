@@ -71,7 +71,7 @@ export class JobRunner {
     let lease: WorkspaceLease | undefined;
     try {
       lease = await this.pool.connect(undefined, true, {
-        id: run.id,
+        id: run.id, chatAccess: run.chatAccess,
         cancel: async () => { await this.store.cancelRun(run.id); },
         beforeStart: async threadId => {
           if (this.closing) throw new Error('Runner stopping');
@@ -86,7 +86,7 @@ export class JobRunner {
       this.active.deadline = Date.parse(claimed.startedAt!) + run.job.timeoutSeconds * 1000;
       if (claimed.cancelRequested) { await this.finish('cancelled'); return; }
       if (Date.now() >= this.active.deadline) { await this.finish('timed_out'); return; }
-      await lease.workspace.startBackground(run.job.prompt + (run.job.notify === 'attention' ? attentionInstructions : ''));
+      await lease.workspace.startBackground((run.chatAccess ? 'This timer starts a normal chat, not advance approval for actions. If fresh user confirmation or input is needed, ask in this thread and end the turn without taking that action.\n\n' : '') + run.job.prompt + (run.job.notify === 'attention' ? attentionInstructions : ''));
     } catch (error) {
       if (lease) { if (this.closing) throw error; await this.finish('failed'); return; }
       const current = (await this.store.runs()).find(r => r.id === run.id);

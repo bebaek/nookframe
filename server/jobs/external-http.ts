@@ -33,13 +33,13 @@ export async function listenSelfRuns(store: JobStore, draining: () => boolean) {
     if (!old.isSocket() || old.uid !== owner) throw new Error('Unexpected agent-run socket path');
     await unlink(path);
   }
-  const server = createServer(runHandler(store, draining, () => true));
+  const server = createServer(runHandler(store, draining, () => true, true));
   server.listen(path); await once(server, 'listening');
   await chmod(path, 0o600);
   return () => new Promise<void>((resolve, reject) => { server.close(err => err ? reject(err) : resolve()); server.closeAllConnections(); });
 }
 
-function runHandler(store: JobStore, draining: () => boolean, authorized: (req: IncomingMessage) => boolean) {
+function runHandler(store: JobStore, draining: () => boolean, authorized: (req: IncomingMessage) => boolean, chatAccess = false) {
   return async (req: IncomingMessage, res: ServerResponse) => {
     const send = (status: number, data?: unknown) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(data));
     if (req.headers.origin !== undefined || req.headers.cookie !== undefined) return send(403);
@@ -55,11 +55,11 @@ function runHandler(store: JobStore, draining: () => boolean, authorized: (req: 
         for await (const chunk of req) { bytes += chunk.length; if (bytes > 65536) return send(413); chunks.push(chunk); }
         let body; try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return send(400); }
         if (!body || typeof body.prompt !== 'string' || !body.prompt.trim() || body.prompt.length > 20000 || (body.notify !== undefined && body.notify !== 'on_completion') || Object.keys(body).some(k => !['prompt', 'notify'].includes(k))) return send(400);
-        run = (await store.submitExternal(key, body.prompt)).run;
+        run = (await store.submitExternal(key, body.prompt, chatAccess)).run;
       } else {
         const match = /^\/api\/agent-runs\/([a-f0-9-]{36})$/.exec(req.url ?? '');
         if (!match || req.method !== 'GET') return send(404);
-        run = (await store.runs()).find(r => r.id === match[1] && r.externalKey);
+        run = (await store.runs()).find(r => r.id === match[1] && r.externalKey && (chatAccess || !r.chatAccess));
         if (!run) return send(404);
       }
       return send(req.method === 'POST' ? 202 : 200, { run_id: run.id, status: run.status, thread_url: run.threadId ? `/#thread=${encodeURIComponent(run.threadId)}` : null });

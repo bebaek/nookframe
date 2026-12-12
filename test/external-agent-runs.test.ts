@@ -44,8 +44,11 @@ test('timer helper submits once across retries; API is scoped and key survives r
     const socket = join(dir, 'self', 'runs.sock');
     assert.equal((await stat(socket)).mode & 0o777, 0o600);
     assert.equal((await stat(join(dir, 'self'))).mode & 0o777, 0o700);
-    const local = await promisify(execFile)('python3', ['skills/systemd-timer/submit.py', '--socket', socket, '--name', 'demo', '--prompt-file', join(dir, 'prompt'), '--occurrence', '12345'], { env: { PATH: process.env.PATH } });
-    assert.equal(local.stdout, a.stdout); // Same ledger, no credentials, no duplicate.
+    const local = await promisify(execFile)('python3', ['skills/systemd-timer/submit.py', '--socket', socket, '--name', 'local', '--prompt-file', join(dir, 'prompt'), '--occurrence', '12345'], { env: { PATH: process.env.PATH } });
+    const chat = (await store.runs()).find(r => r.chatAccess)!;
+    assert.match(local.stdout, new RegExp(chat.id));
+    assert.equal((await post(body, { 'idempotency-key': 'local:12345' })).status, 409);
+    assert.equal((await fetch(url + '/' + chat.id, { headers })).status, 404);
     assert.equal((await fetch(url)).status, 401); // TCP still checks credentials.
   } finally { await close(); }
   draining = true; assert.equal((await post(body)).status, 503);

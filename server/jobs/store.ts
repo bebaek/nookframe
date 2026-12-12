@@ -11,7 +11,7 @@ export type RunStatus = 'queued' | 'running' | 'stopping' | 'completed' | 'cance
 type ExternalTask = Pick<Job, 'id' | 'prompt' | 'name' | 'timeoutSeconds' | 'notify'>;
 export class ExternalConflict extends Error {}
 export class ExternalCapacity extends Error {}
-export interface JobRun { id: string; externalKey?: string; job: Job | ExternalTask; status: RunStatus; scheduledFor?: string; createdAt: string; startedAt?: string; endedAt?: string; threadId?: string; cancelRequested?: boolean; summary?: string; findingKey?: string }
+export interface JobRun { id: string; externalKey?: string; chatAccess?: true; job: Job | ExternalTask; status: RunStatus; scheduledFor?: string; createdAt: string; startedAt?: string; endedAt?: string; threadId?: string; cancelRequested?: boolean; summary?: string; findingKey?: string }
 interface Database { version: 1; jobs: Job[]; runs?: JobRun[] }
 export const activeRun = (run: JobRun) => ['queued', 'running', 'stopping', 'uncertain'].includes(run.status);
 const keys = ['name', 'prompt', 'schedule', 'notify', 'timeoutSeconds'];
@@ -145,18 +145,18 @@ export class JobStore {
     if (!run) throw new Error('Run not found');
     return run;
   }
-  submitExternal(key: string, prompt: string) {
+  submitExternal(key: string, prompt: string, chatAccess = false) {
     if (!/^[A-Za-z0-9:._-]{1,160}$/.test(key) || !prompt.trim() || prompt.length > 20000) throw new Error('Invalid run request');
     return this.transaction(db => {
       const runs = db.runs ??= [];
       const existing = runs.find(r => r.externalKey === key);
       if (existing) {
-        if (existing.job.prompt !== prompt) throw new ExternalConflict();
+        if (!!existing.chatAccess !== chatAccess || existing.job.prompt !== prompt) throw new ExternalConflict();
         return { run: existing, added: false };
       }
       if (runs.filter(r => r.externalKey && activeRun(r)).length >= 16) throw new ExternalCapacity();
       const id = randomUUID();
-      const run: JobRun = { id, externalKey: key, job: { id, name: 'External agent run', prompt, notify: 'always', timeoutSeconds: 300 }, status: 'queued', createdAt: new Date().toISOString() };
+      const run: JobRun = { id, externalKey: key, ...(chatAccess ? { chatAccess: true as const } : {}), job: { id, name: 'External agent run', prompt, notify: 'always', timeoutSeconds: 300 }, status: 'queued', createdAt: new Date().toISOString() };
       runs.push(run);
       return { run, added: true };
     }, result => result.added);

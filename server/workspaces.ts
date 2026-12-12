@@ -13,7 +13,7 @@ export class ThreadOwnedError extends Error {
 }
 
 export interface WorkspaceLease { workspace: Workspace; release(): void; releaseThread(): Promise<void> }
-export interface BackgroundOpen { id: string; cancel(): Promise<void>; beforeStart(threadId: string): Promise<void> }
+export interface BackgroundOpen { id: string; chatAccess?: true; cancel(): Promise<void>; beforeStart(threadId: string): Promise<void> }
 type Entry = { workspace: Workspace; pendingWorkspace?: Workspace; refs: number; used: number; ownsLock: () => boolean; releaseLock: () => Promise<void>; unsubscribe: () => void };
 
 // One writer per session file, and one selection per connection. Opening/evicting
@@ -28,7 +28,7 @@ export class Workspaces {
   private catalog: ThreadChoice[] = [];
   private timer: ReturnType<typeof setInterval>;
   constructor(readonly threads: ThreadStore, public defaultId: string,
-    private factory: (file: string, stateDir: string, background?: boolean, newlyCreated?: boolean) => { workspace: Workspace; start(): Promise<void> },
+    private factory: (file: string, stateDir: string, background?: boolean, newlyCreated?: boolean, chatAccess?: boolean) => { workspace: Workspace; start(): Promise<void> },
     private maxAgents = 4, private idleMs = 5 * 60_000, private guardThread?: (id: string) => Promise<void>,
     private draftModel: () => ModelSelection = () => ({ source: 'pi' }), private piOwnsDefault = false) {
     this.takeovers = new Takeovers(threads.directory, process.env.NOOKFRAME_SLOT ?? 'unknown');
@@ -141,7 +141,7 @@ export class Workspaces {
           await this.takeovers.acquired(key);
           const stateDir = join(this.threads.directory, '.nookframe', createHash('sha256').update(key).digest('hex'));
           if (background) await background.beforeStart(key);
-          const agent = this.factory(file, stateDir, !!background, create);
+          const agent = this.factory(file, stateDir, !!background, create, background?.chatAccess);
           workspace = agent.workspace;
           await agent.start();
           await workspace.initialize();
