@@ -1,9 +1,8 @@
 import { ChildProcess } from 'node:child_process';
 import { RpcClient } from '@earendil-works/pi-coding-agent';
 
-// No extension discovery (including builtins), MCP, skills, context or prompts.
-// Filesystem read access is NOT a sandbox: use only with trusted local prompts.
-export const backgroundArgs = ['--no-approve', '--no-extensions', '--no-mcp', '--no-skills', '--no-prompt-templates', '--no-themes', '--no-context-files', '--tools', 'read,grep,find,ls'];
+import { backgroundProfile } from './profile.js';
+export const backgroundArgs = backgroundProfile().args;
 
 // Pi 1.4.0's stop() resolves immediately after sending SIGKILL, without waiting
 // for exit. Session ownership must not transfer on that promise alone. This

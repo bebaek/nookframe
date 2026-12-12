@@ -11,6 +11,7 @@ export class JobRunner {
   private pending?: Promise<void>;
   private closing = false;
   private compromised = false;
+  private lastScheduleCheck = -Infinity;
   private active?: { run: JobRun; lease: WorkspaceLease; deadline: number };
   constructor(private store: JobStore, private pool: Workspaces, private notify: (threadId: string) => Promise<void> = async () => {}) {}
   async start() {
@@ -45,6 +46,10 @@ export class JobRunner {
   }
   private async step() {
     if (this.closing) return;
+    if (performance.now() - this.lastScheduleCheck >= 5000) {
+      await this.store.enqueueDue();
+      this.lastScheduleCheck = performance.now();
+    }
     const runs = await this.store.runs();
     if (this.active) {
       const { run, lease, deadline } = this.active;

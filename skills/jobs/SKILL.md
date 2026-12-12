@@ -1,6 +1,6 @@
 ---
 name: jobs
-description: Manage Nookframe background agent jobs through chat using the nookframe jobs CLI. Use when asked to create, list, edit, run, stop, delete, or inspect jobs, or to arrange recurring agent work. Scheduling is not available yet; definitions are paused and execution is manual.
+description: Manage Nookframe background agent jobs through chat using the nookframe jobs CLI. Use when asked to create, list, edit, run, stop, delete, or inspect jobs, or to arrange recurring agent work. New definitions run on schedule when a runner is configured.
 ---
 
 # Background jobs
@@ -20,13 +20,9 @@ slot routing, credentials, or deployment settings to satisfy a job request.
    its revision for the confirmed operation. Quote IDs as literal shell arguments.
 
 Current limits must be stated when relevant:
-- **Automatic scheduling is unavailable.** Saving a schedule creates only a
-  paused definition. Offer to save that definition or run it manually; never say
-  "scheduled", "enabled", or "I'll check tomorrow" as if dispatch will occur.
-- Manual runs can send generic Web Push to opted-in browsers. `attention` requests an alert only for a new actionable finding; `always` requests one when the runner finishes a thread. Delivery is best effort.
-- Manual runs use only `read`, `grep`, `find`, and `ls`. No shell, writes, MCP,
-  Home Assistant, mail, calendar, or schedule-management access. Explain when a
-  requested task cannot work; do not silently substitute invented live data.
+- New jobs are enabled. Actual dispatch requires the designated runner. Missed occurrences coalesce into one catch-up. Existing paused jobs stay paused.
+- Runs can send generic Web Push to opted-in browsers. `attention` requests an alert only for a new actionable finding; `always` requests one when the runner finishes a thread. Delivery is best effort.
+- Check the tools reported by `jobs status`: by default only `read`, `grep`, `find`, and `ls`. Operators can approve additional background tools. Never assume an interactive skill or shell is available; explain missing capabilities.
 - Read-only is not a filesystem sandbox. Only use approved inputs; readable files
   can include secrets. Never include credentials in prompts or read them as reports.
 - The runner uses the server's model selection; per-job model selection is not
@@ -34,9 +30,7 @@ Current limits must be stated when relevant:
 
 ## Create or edit: preview, confirm, then save
 
-Gather the name, exact task instructions and inputs, schedule/timezone,
-notification preference, and timeout. Suggest 300 seconds if unspecified and
-include it in the preview. Ask for missing schedule details rather than inventing
+Gather the prompt and schedule/timezone. Unless overridden, the name derives from the prompt, notifications are `always`, and the timeout is 300 seconds. Include defaults in the preview. Ask for missing schedule details rather than inventing
 an arbitrary one-shot date just to make a manual job validate.
 
 For recurring schedules, use an explicit IANA timezone. A client timezone hint
@@ -50,7 +44,7 @@ Show a plain-text preview with:
 - Create or update, exact name, and existing ID/revision for updates.
 - Complete resulting task, inputs, schedule/timezone, timeout, and notification
   preference (requires browser Web Push opt-in).
-- Read-only tool restrictions and **paused; will not run automatically**.
+- Available background tools, recurring model usage, and whether a runner is configured.
 
 Ask for confirmation of this exact preview before saving. A general request is
 not confirmation of details introduced by the agent. Changed instructions or a
@@ -58,7 +52,7 @@ stale revision require a fresh read and confirmation. Do not create a second job
 to work around an update conflict. Edits affect future requests, not snapshots
 already queued or running.
 
-Create requires all five fields; update accepts a patch containing only changed
+Create requires only prompt and schedule; update accepts a patch containing only changed
 fields. A schedule patch replaces the whole schedule, not individual nested keys:
 
 ```json
@@ -85,15 +79,14 @@ may instead supply JSON on stdin with `--file -` (64 KiB maximum).
 - Edit: `nookframe jobs update JOB_ID --revision N --file FILE`
 - Inspect timing: `nookframe jobs preview JOB_ID`
 
-After saving, report the returned ID and revision and that it is paused. A preview
-is the next *schedule occurrence*, not a next execution. If creation has an
+After saving, report the returned ID, revision and enabled state. A preview is the next schedule occurrence, not proof of runner health. If creation has an
 unknown outcome, inspect the catalog and matching definitions before retrying;
 create is not idempotent. Do not blindly duplicate it.
 
 ## Run now
 
 Read the job, capabilities, and `nookframe jobs runs JOB_ID` first. Show the exact
-job ID/revision, task, read-only profile, timeout, and that execution can incur
+job ID/revision, task, configured tool profile, timeout, and that execution can incur
 model usage. Ask for confirmation before enqueuing this run. Generate one request
 UUID with `node -p 'crypto.randomUUID()'` and keep it for this approved request.
 
@@ -124,8 +117,7 @@ If execution is not configured, explain the requirement and stop. Do not set
 - Delete: read the job and history, show its name/ID/revision and explain that run
   history and threads remain. Confirm, then run
   `nookframe jobs delete JOB_ID --revision N`. Active/uncertain runs block deletion.
-- Pause/resume are not implemented. Definitions are already paused; to prevent
-  queued/running manual work, identify the run and offer cancellation instead.
+- Confirm the job ID and revision before `nookframe jobs pause JOB_ID --revision N` or `resume`. Pause stops future enqueue, not queued/running work. Resume starts from now without replaying the paused interval.
 - If a run has `threadId`, link to `/#thread=URL_ENCODED_THREAD_ID` on the owning
   instance. Do not invent a thread link before one exists or infer which public
   hostname currently routes to that slot. While running, the thread is view-only
