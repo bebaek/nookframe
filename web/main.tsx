@@ -74,7 +74,7 @@ function App() {
   const takeoverTarget = useRef<string | undefined>(undefined);
   const openedTakeovers = useRef(new Set<string>());
   const [pending, setPending] = useState(false);
-  const [tab, setTab] = useState<'chat' | 'terminal' | 'preview'>('chat');
+  const [tab, setTab] = useState<'chat' | 'terminal' | 'preview' | 'settings'>('chat');
   const [terminalOpened, setTerminalOpened] = useState(false);
   const [commandPreview, setCommandPreview] = useState<string>();
   const [previewByThread, setPreviewByThread] = useState<Record<string, string>>({});
@@ -439,9 +439,9 @@ function App() {
     return () => window.removeEventListener('hashchange', openDestination);
   }, [signedIn, checkingAuth]);
 
-  const contextBar = <div className="conversation-context" title={state?.model}><span className="conversation-title">{threadTitle || (state?.threadId ? 'New thread (unsaved)' : 'Chat')}</span><span>{state?.model.split('/').at(-1)}</span>{state && <button type="button" aria-expanded={usageThread === state.threadId} onClick={() => {
+  const contextBar = <div className="conversation-context" title={state?.model}><span className="conversation-title">{threadTitle || (state?.threadId ? 'New thread (unsaved)' : 'Chat')}</span><span>{state?.model.split('/').at(-1)}</span>{!mobile && <button type="button" popoverTarget="chat-controls">Thread &amp; model</button>}{state && <button type="button" aria-expanded={usageThread === state.threadId} onClick={() => {
     setUsageThread(usageThread === state.threadId ? undefined : state.threadId);
-    if (mobile) { setTab('chat'); document.getElementById('workspace-controls')?.hidePopover(); }
+    if (mobile) { setTab('chat'); document.getElementById('chat-controls')?.hidePopover(); }
   }}>Usage{state.contextUsage && ` · ${state.contextUsage.percent?.toFixed(1) ?? '?'}% context`}</button>}</div>;
 
   return <div className={`app${reading.hidden ? ' mobile-reading' : ''}`}>
@@ -451,19 +451,20 @@ function App() {
         if (view === 'chat') clearJobDestination();
         if (view === 'terminal') setTerminalOpened(true);
         setTab(view);
-      }}><option value="chat">Chat</option><option value="terminal">Terminal</option><option value="preview">Preview</option></select>}
+      }}><option value="chat">Chat</option><option value="terminal">Terminal</option><option value="preview">Preview</option><option value="settings">Settings</option></select>}
       {signedIn && !mobile && <nav className="tabs" role="tablist" aria-label="Workspace views">
         <button type="button" role="tab" aria-selected={tab === 'chat'} {...viewShortcut} onClick={() => { clearJobDestination(); setTab('chat'); }}>Chat</button>
         <button ref={terminalTab} type="button" role="tab" aria-selected={tab === 'terminal'} {...viewShortcut} onClick={() => { setTerminalOpened(true); setTab('terminal'); }}>Terminal</button>
         <button ref={previewTab} id="html-preview-tab" type="button" role="tab" aria-selected={tab === 'preview'} aria-controls="html-preview-pane" onClick={() => setTab('preview')}>Preview</button>
+        <button type="button" role="tab" aria-selected={tab === 'settings'} aria-controls="settings-pane" onClick={() => setTab('settings')}>Settings</button>
       </nav>}
       {signedIn && mobile && <AgentPresence mobile threadId={state?.threadId} />}
       <span role="status" className={connected ? `badge online${mobile && !runStatus ? ' visually-hidden' : ''}` : 'badge'}>{connected ? runStatus || 'Ready' : signedIn ? 'Connecting…' : 'Locked'}</span>
-      {signedIn && <button type="button" className="secondary controls-toggle" aria-label="Workspace controls" popoverTarget="workspace-controls">⋯</button>}
+      {signedIn && mobile && tab === 'chat' && <button type="button" className="secondary" popoverTarget="chat-controls">Thread &amp; model</button>}
     </header>
     {checkingAuth ? <main className="login"><p>Checking sign-in…</p>{error && <p role="status">{error}</p>}</main> : !signedIn ? <main className="login"><h2>Open your workspace</h2><p>This grants access to a shell and all files inside your container.</p><form onSubmit={event => { event.preventDefault(); void authenticate('login'); }}><label htmlFor="token">Access token</label><input id="token" type="password" autoComplete="current-password" value={token} onChange={e => setToken(e.target.value)} required /><button disabled={authPending}>Connect</button></form><small>Stay signed in on this browser for 30 days, including after redeployments. Use only trusted devices; cookies are required. The access token is not saved in browser storage.</small>{error && <p role="alert">{error}</p>}</main> : <>
-      <section id="workspace-controls" popover="auto" aria-label="Workspace controls" className="workspace-controls">
-      <div className="controls-heading"><h2>Workspace controls</h2><button type="button" className="secondary" aria-label="Close controls" popoverTarget="workspace-controls" popoverTargetAction="hide">×</button></div>
+      <main id="settings-pane" className="settings-pane" hidden={tab !== 'settings'} aria-label="Settings">
+      <h2>Settings</h2>
       <section aria-label="Agent notifications" className="notification-settings">
         <div className="notification-setting-row">
           <span>Notifications</span>
@@ -477,6 +478,11 @@ function App() {
         {attention.available ? <details className="notification-help"><summary>About delivery</summary><p>Background push works even with the page closed. Delivery requires internet and browser background access. If push is unavailable, keep this page open and connected.</p></details> : <p className="notification-help">Browser notifications are unavailable here.</p>}
         {attention.status && <p role="status">{attention.status}</p>}
       </section>
+      {clientContext.settings}
+      <button type="button" className="secondary sign-out" disabled={authPending} onClick={() => void authenticate('logout')}>Sign out</button>
+      </main>
+      <section id="chat-controls" popover="auto" aria-label="Thread and model" className="chat-controls">
+      <div className="controls-heading"><h2>Thread &amp; model</h2><button type="button" className="secondary" aria-label="Close controls" popoverTarget="chat-controls" popoverTargetAction="hide">×</button></div>
       {mobile && contextBar}
       {state && <section className="thread-picker">
         <ThreadSearch threads={state.threads} disabled={!connected || pending || uploading || state.threadChanging} select={id => command('switch_thread', undefined, id)} />
@@ -492,9 +498,7 @@ function App() {
       </section>}
       {state && <section className="model-picker"><label htmlFor="model">Model</label><ModelPicker key={`${state.threadId}:${state.model}`} model={state.model} models={state.models} native={!!state.piOwnsDefault} disabled={!connected || !composerAvailable || state.busy || !!state.backgroundRun || state.modelChanging || state.threadChanging || pending || uploading || state.modelSource === 'environment'} apply={(model, makeDefault) => command('set_model', model, undefined, makeDefault)} /><small>{state.modelChanging ? 'Switching…' : state.modelSource === 'environment' ? 'Locked by environment override' : state.piOwnsDefault ? 'Apply changes only this chat unless you also set the Pi default' : state.modelSource === 'saved' ? 'Saved for this thread · choosing a model also sets the new-chat default' : 'Pi default · choosing a model saves it for this chat and future new chats'}</small></section>}
       {state?.sessionSharingWarning && <details><summary>Shared session info</summary><p>{state.sessionSharingWarning}</p></details>}
-      {clientContext.settings}
       <p className="controls-note">One workspace · last 200 messages in this thread</p>
-      <button type="button" className="secondary sign-out" disabled={authPending} onClick={() => void authenticate('logout')}>Sign out</button>
       </section>
       {state?.movedTo && <div className="takeover-moved" role="status">Thread moved to slot {state.movedTo.slot}. {state.movedTo.url && <a href={state.movedTo.url}>Open on slot {state.movedTo.slot}</a>}</div>}
       <TakeoverPanel error={takeoverError || takeovers.problem} pendingAction={pending ? sent.current?.type : undefined}

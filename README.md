@@ -286,7 +286,7 @@ depend on remote image availability.
   in `$STATE_DIR/browser-sessions.json` (`/data/state` in the container). Keep this
   directory persistent. Up to 64 logins are retained; the oldest is evicted beyond
   that limit. Never log cookie values or login request bodies.
-- **Sign out**, inside **⋯ Workspace controls**, revokes this browser login server-side, clears its cookie, and closes
+- **Sign out**, in **Settings**, revokes this browser login server-side, clears its cookie, and closes
   associated chat/terminal connections across tabs. Other browsers remain signed
   in. Agent tasks and the shared shell continue running; signing out is not Stop.
 - Rotating the web access token and restarting the server invalidates all browser
@@ -302,11 +302,11 @@ depend on remote image availability.
 
 ## Chat layout and threads
 
-Chat uses one compact header for Chat/Terminal tabs, connection status, and the
-**⋯ Workspace controls** menu. Press **Ctrl+Shift+Enter** (**⌘+Shift+Enter** on Mac)
+Choose **Chat**, **Terminal**, **Preview**, or **Settings** from the header tabs
+or the mobile view picker. Press **Ctrl+Shift+Enter** (**⌘+Shift+Enter** on Mac)
 to switch between Chat and Terminal, even while typing in either view.
-Open the workspace menu for Thread, New thread, Model, and
-Sign out; it overlays the transcript rather than shrinking it. Close with its
+In Chat, open **Thread & model** to switch or create threads or change the model.
+The panel overlays the transcript rather than shrinking it. Close with its
 close button, Escape, or a click outside. A small context line identifies the
 active thread/model. The composer starts at one line, grows up to 144px, and keeps
 Send alongside it; Stop appears while working. Tool output starts collapsed,
@@ -320,7 +320,7 @@ Nookframe Pi profile's **OpenAI Codex (legacy)** login (set it up with `pi` →
 `/login` in Terminal); the active model can stay unchanged. OpenAI API keys don't
 provide this quota. Checks are manual, and the unofficial usage endpoint may change.
 
-Use **⋯ → Notifications → On** to opt in. On HTTPS with persistent server state,
+Use **Settings → Notifications → On** to opt in. On HTTPS with persistent server state,
 Nookframe subscribes this browser to encrypted Web Push. Server-observed run
 completions (including failures and stops) notify even when the page is suspended
 or closed. Push is suppressed on all devices when the completed conversation
@@ -333,7 +333,7 @@ expire after 45 seconds so a suspended page cannot silence notifications indefin
 The suppression happens before sending push, not by silently discarding incoming
 push events (which can trigger browser fallback notifications). Push notifications
 display generic text by default, never conversation titles. Enable **Show response
-summary** in workspace controls to show the final
+summary** in Settings to show the final
 assistant response's first paragraph, with common Markdown stripped and capped at
 160 characters. No additional model call is made. Progress/tool output, failed or
 aborted responses, and empty previews fall back to generic text. Summaries can
@@ -378,7 +378,7 @@ The worker does not intercept requests or cache pages. Permission is requested
 only after clicking Enable. OS focus policies may prevent raising a window.
 There is no separate approval-needed or stalled-run detection yet.
 
-Inside **⋯**, use **Thread** to resume a conversation or **New thread** for a blank one.
+Inside **Chat → Thread & model**, use **Thread** to resume a conversation or **New thread** for a blank one.
 **Search threads**, above the selector, immediately filters titles and searches saved
 user/assistant message text after a short typing pause. Searches are case-insensitive;
 all words must match, and double quotes group an exact phrase. Up to 50 matching
@@ -433,7 +433,7 @@ and credentials, but use separate agent processes. Thread titles come from the f
 
 ## Client timezone and city
 
-Workspace controls includes browser-local context preferences. Timezone sharing is
+Settings includes browser-local context preferences. Timezone sharing is
 on by default, detected with `Intl.DateTimeFormat().resolvedOptions().timeZone`;
 leave the override blank to detect it again on each message. You can override it
 with an IANA timezone or disable sharing. Approximate city sharing is off by
@@ -811,7 +811,7 @@ Pi sessions launched in the terminal.
   before that point can leave no transcript; the interruption warning still works.
 - An RPC failure makes that thread unavailable; inspect/restart rather than silently
   resubmitting possibly accepted work. Other threads and `/healthz` stay available.
-- The **Model** selector in **⋯ Workspace controls** uses pi's available model catalog. Changes are allowed
+- The **Model** selector in **Chat → Thread & model** uses pi's available model catalog. Changes are allowed
   only while idle, applied through RPC, and atomically saved in
   `workspace-sessions/.nookframe/<thread-filename-hash>/model.json`. The active model is
   shown in the header and shared only by tabs viewing that thread. Switching does not send a

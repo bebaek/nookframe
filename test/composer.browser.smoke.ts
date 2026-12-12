@@ -172,7 +172,7 @@ test('composer: desktop Enter, multiline, IME, repeat, busy, and mobile', { time
       await input.fill('   ');
       await input.press('Enter');
       assert.equal(await send.isDisabled(), true);
-      await page.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+      await page.getByRole('tab', { name: 'Settings' }).click();
       await page.getByText('Approximate location available for your next message.', { exact: true }).waitFor();
       assert.equal(await page.getByLabel('Share approximate browser location').isChecked(), true);
       // Drive browser failures without waiting for real geolocation timeouts.
@@ -188,8 +188,10 @@ test('composer: desktop Enter, multiline, IME, repeat, busy, and mobile', { time
       const retry = page.getByRole('button', { name: 'Retry location', exact: true });
       await page.getByText('Requesting browser location… This may take up to 60 seconds.', { exact: true }).waitFor();
       assert.equal(await retry.isDisabled(), true);
+      await chatTab.click();
       await input.fill('chat remains available');
       assert.equal(await send.isDisabled(), false);
+      await page.getByRole('tab', { name: 'Settings' }).click();
       assert.deepEqual(await page.evaluate(() => (window as any).locationRequests[0].options), {
         enableHighAccuracy: false, timeout: 60000, maximumAge: 300000,
       });
@@ -213,17 +215,20 @@ test('composer: desktop Enter, multiline, IME, repeat, busy, and mobile', { time
       await page.getByText('Approximate location available for your next message.', { exact: true }).waitFor();
       assert.equal(await retry.isDisabled(), false);
       await page.getByLabel('Timezone override (optional)').fill('Invalid/Place');
+      await chatTab.click();
+      assert.equal(await input.inputValue(), 'chat remains available');
       assert.equal(await send.isDisabled(), true);
+      await page.getByRole('tab', { name: 'Settings' }).click();
       await page.getByLabel('Timezone override (optional)').fill('');
       await page.getByLabel('Share approximate city').check();
       await page.getByLabel('City (optional)', { exact: true }).fill('Seoul');
       await page.reload();
       await page.getByText('Ready', { exact: true }).waitFor();
-      await page.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+      await page.getByRole('tab', { name: 'Settings' }).click();
       assert.equal(await page.getByLabel('City (optional)', { exact: true }).inputValue(), 'Seoul');
       await page.getByText('Approximate location available for your next message.', { exact: true }).waitFor();
       assert.doesNotMatch(await page.evaluate(() => localStorage.getItem('nookframe.client-context')!), /latitude|longitude/);
-      await page.getByRole('button', { name: 'Close controls', exact: true }).click();
+      await chatTab.click();
       await input.fill('hello\nworld');
       await send.click();
       await page.waitForFunction(() => document.querySelector('textarea')!.value === '');
@@ -241,11 +246,11 @@ test('composer: desktop Enter, multiline, IME, repeat, busy, and mobile', { time
       workspace.state.busy = false;
       await page.reload();
       await page.getByText('Ready', { exact: true }).waitFor();
-      await page.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+      await page.getByRole('tab', { name: 'Settings' }).click();
       await page.getByLabel('Share approximate city').uncheck();
       await page.getByLabel('Share approximate browser location').uncheck();
       await page.getByLabel('Timezone override (optional)').fill('America/New_York');
-      await page.getByRole('button', { name: 'Close controls', exact: true }).click();
+      await chatTab.click();
       await input.fill('manual timezone');
       await send.click();
       await page.waitForFunction(() => document.querySelector('textarea')!.value === '');
@@ -253,10 +258,10 @@ test('composer: desktop Enter, multiline, IME, repeat, busy, and mobile', { time
       workspace.state.busy = false;
       await page.reload();
       await page.getByText('Ready', { exact: true }).waitFor();
-      await page.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+      await page.getByRole('tab', { name: 'Settings' }).click();
       assert.equal(await page.getByLabel('Share approximate browser location').isChecked(), false);
       await page.getByLabel('Share timezone', { exact: true }).uncheck();
-      await page.getByRole('button', { name: 'Close controls', exact: true }).click();
+      await chatTab.click();
       await input.fill('nothing shared');
       await send.click();
       await page.waitForFunction(() => document.querySelector('textarea')!.value === '');

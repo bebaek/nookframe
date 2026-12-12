@@ -77,7 +77,7 @@ for (const native of [false, true]) test(`blank ${native ? 'native' : 'managed'}
     assert.equal(quotaChecks, 2);
     await usage.click();
     const composer = page.getByLabel('Message', { exact: true });
-    await page.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+    await page.getByRole('button', { name: 'Thread & model', exact: true }).click();
     if (native) await page.locator('.conversation-context').getByText('fixture', { exact: true }).waitFor();
     const picker = page.getByRole('combobox', { name: 'Model', exact: true });
     assert.equal(await picker.inputValue(), 'test/fixture');
@@ -93,7 +93,7 @@ for (const native of [false, true]) test(`blank ${native ? 'native' : 'managed'}
     assert.equal(prompts, 1); assert.equal(agents, 1);
     await page.reload(); await page.getByText('Ready', { exact: true }).waitFor();
     assert.equal(page.url(), firstUrl); assert.equal(agents, 1);
-    await page.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+    await page.getByRole('button', { name: 'Thread & model', exact: true }).click();
     await page.getByRole('button', { name: 'New thread', exact: true }).click();
     await page.waitForFunction(first => location.hash.startsWith('#thread=') && location.href !== first, firstUrl);
     const secondUrl = page.url();
@@ -110,7 +110,7 @@ for (const native of [false, true]) test(`blank ${native ? 'native' : 'managed'}
     assert.equal(agents, 2, 'photo upload must not allocate another agent');
     assert.equal(page.url(), secondUrl);
     await composer.fill('Keep this draft');
-    await page.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+    await page.getByRole('button', { name: 'Thread & model', exact: true }).click();
     assert.equal(prompts, 1, 'choosing a model must not submit a prompt');
     assert.equal(agents, 2);
     assert.equal(await composer.inputValue(), 'Keep this draft');

@@ -74,7 +74,7 @@ test('mobile browser: chat, independent terminal, reconnect, and real pi TUI', {
     assert.equal(await page.getByLabel('Model', { exact: true }).isVisible(), false);
     const readingHeight = await page.locator('.transcript').evaluate(el => el.clientHeight);
     assert.ok(readingHeight > 650, `Phone reading area should exceed 650px, got ${readingHeight}`);
-    await page.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+    await page.getByRole('button', { name: 'Thread & model', exact: true }).click();
     await page.getByLabel('Model', { exact: true }).selectOption('test/second');
     await page.getByText('Saved for this thread · choosing a model also sets the new-chat default', { exact: true }).waitFor();
     assert.equal(model.id, 'second');
@@ -82,10 +82,10 @@ test('mobile browser: chat, independent terminal, reconnect, and real pi TUI', {
     await page.screenshot({ path: '.local/controls-mobile-smoke.png', fullPage: false });
     await page.keyboard.press('Escape');
     assert.equal(await page.getByLabel('Model', { exact: true }).isVisible(), false);
-    assert.equal(await page.getByRole('button', { name: 'Workspace controls', exact: true }).evaluate(el => el === document.activeElement), true);
+    assert.equal(await page.getByRole('button', { name: 'Thread & model', exact: true }).evaluate(el => el === document.activeElement), true);
     await page.getByLabel('Message', { exact: true }).fill('one\ntwo\nthree\nfour\nfive\nsix\nseven\neight');
-    await page.waitForFunction(() => document.querySelector('textarea')!.clientHeight >= 120);
-    assert.ok(await page.getByLabel('Message', { exact: true }).evaluate(el => el.clientHeight <= 144));
+    await page.waitForFunction(() => document.querySelector('textarea')!.clientHeight >= 80);
+    assert.ok(await page.getByLabel('Message', { exact: true }).evaluate(el => el.clientHeight <= 84));
     await page.getByLabel('Message', { exact: true }).fill('Create hello.txt containing hello from pi.');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await page.getByText('Creating your first workspace file…', { exact: true }).waitFor();
@@ -106,6 +106,11 @@ test('mobile browser: chat, independent terminal, reconnect, and real pi TUI', {
     await page.screenshot({ path: '.local/mobile-smoke.png', fullPage: false });
     const message = page.getByRole('textbox', { name: 'Message', exact: true });
     await message.fill('Keep this draft');
+    await view.selectOption('settings');
+    await page.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
+    assert.equal(await message.isVisible(), false);
+    await view.selectOption('chat');
+    assert.equal(await message.inputValue(), 'Keep this draft');
     await page.keyboard.press('Control+Shift+Enter');
     assert.equal(await view.inputValue(), 'terminal');
     await page.getByText('Connected', { exact: true }).waitFor();

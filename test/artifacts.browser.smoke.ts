@@ -70,7 +70,7 @@ test('public image browser: CLI publishing, inline preview, original download, t
     const download = await downloadEvent;
     assert.equal(photoId(await readFile((await download.path())!)), published!.id);
     const first = workspace.state.threadId;
-    await page.getByRole('button', { name: 'Workspace controls', exact: true }).click();
+    await page.getByRole('button', { name: 'Thread & model', exact: true }).click();
     await page.getByRole('button', { name: 'New thread', exact: true }).click();
     await page.waitForFunction(first => (document.querySelector('#thread') as HTMLSelectElement).value !== first, first);
     assert.equal(await page.locator('.markdown img').count(), 0);
