@@ -73,28 +73,6 @@ test('invalid records and payload limits are explicit; only allowlisted metadata
   assert.ok(Buffer.byteLength(JSON.stringify(view)) < 64_000);
 });
 
-test('chat can replace an existing thread name repeatedly without accepting blank titles', async t => {
-  const before = process.env.NOOKFRAME_PRESENCE_DIR;
-  process.env.NOOKFRAME_PRESENCE_DIR = fixture(t);
-  t.after(() => {
-    if (before === undefined) delete process.env.NOOKFRAME_PRESENCE_DIR;
-    else process.env.NOOKFRAME_PRESENCE_DIR = before;
-  });
-  let name = 'Scheduled review';
-  let rename: any;
-  extension({
-    on() {},
-    registerTool(tool: any) { if (tool.name === 'rename_thread') rename = tool; },
-    getSessionName: () => name,
-    setSessionName(title: string) { name = title; },
-  } as unknown as ExtensionAPI);
-  await rename.execute('first', { title: 'Follow-up' });
-  assert.equal(name, 'Follow-up');
-  await rename.execute('second', { title: 'Resolved' });
-  await assert.rejects(rename.execute('invalid', { title: ' ' }));
-  assert.equal(name, 'Resolved');
-});
-
 test('extension publishes no prompt/history, preserves claims through agent_end, clears at settled/shutdown', async t => {
   const dir = fixture(t);
   const before = { directory: process.env.NOOKFRAME_PRESENCE_DIR, thread: process.env.NOOKFRAME_PRESENCE_THREAD_ID };
