@@ -68,6 +68,20 @@ function App() {
   const [uploading, setUploading] = useState(false);
   const upload = useRef<AbortController | null>(null);
   const [error, setError] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  async function renameThread(id: string, current: string) {
+    const title = window.prompt('Rename thread (1–100 characters)', current)?.trim();
+    if (!title || title === current) return;
+    setRenaming(true);
+    setError('');
+    try {
+      const response = await fetch(`/api/threads/${encodeURIComponent(id)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }),
+      });
+      if (!response.ok) setError((await response.json()).error || 'Cannot rename thread.');
+    } catch { setError('Rename not confirmed. Check the thread title before retrying.'); }
+    finally { setRenaming(false); }
+  }
   const [lockedThreadId, setLockedThreadId] = useState<string>();
   const [takeovers, setTakeovers] = useState<{ incoming: Takeover[]; outgoing?: Takeover; problem?: string }>({ incoming: [] });
   const [takeoverError, setTakeoverError] = useState('');
@@ -493,6 +507,7 @@ function App() {
           const title = state.threads.find(thread => thread.id === state.threadId)?.title || 'this thread';
           if (window.confirm(`Permanently delete “${title}”? This removes its saved conversation, not shared workspace files. This cannot be undone.`)) command('delete_thread', undefined, state.threadId);
         }}>Delete thread</button>
+        <button type="button" disabled={!connected || pending || renaming || !state.available || !threadTitle || state.busy || !!state.backgroundRun || state.modelChanging || state.threadChanging} onClick={() => void renameThread(state.threadId, threadTitle!)}>{renaming ? 'Renaming…' : 'Rename thread'}</button>
         <button type="button" disabled={!connected || pending || uploading || !state.available || !state.threadId || state.busy || !!state.backgroundRun || state.modelChanging || state.threadChanging} onClick={() => command('release_thread')} title="Stops this idle agent so another slot can open the conversation. Saved messages are kept.">{pending && sent.current?.type === 'release_thread' ? 'Releasing…' : 'Release thread'}</button>
         <small>{state.threadChanging ? 'Switching…' : 'Selected in this tab only · other threads keep running · same files'}</small>
       </section>}

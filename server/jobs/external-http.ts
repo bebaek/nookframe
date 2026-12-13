@@ -1,3 +1,4 @@
+import { threadTitle } from '../thread-title.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { chmod, lstat, mkdir, unlink } from 'node:fs/promises';
@@ -54,8 +55,10 @@ function runHandler(store: JobStore, draining: () => boolean, authorized: (req: 
         const chunks: Buffer[] = []; let bytes = 0;
         for await (const chunk of req) { bytes += chunk.length; if (bytes > 65536) return send(413); chunks.push(chunk); }
         let body; try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return send(400); }
-        if (!body || typeof body.prompt !== 'string' || !body.prompt.trim() || body.prompt.length > 20000 || (body.notify !== undefined && body.notify !== 'on_completion') || Object.keys(body).some(k => !['prompt', 'notify'].includes(k))) return send(400);
-        run = (await store.submitExternal(key, body.prompt, chatAccess)).run;
+        if (!body || typeof body.prompt !== 'string' || !body.prompt.trim() || body.prompt.length > 20000 || (body.notify !== undefined && body.notify !== 'on_completion') || Object.keys(body).some(k => !['prompt', 'notify', 'title'].includes(k))) return send(400);
+        let title: string | undefined;
+        try { if (body.title !== undefined) title = threadTitle(body.title); } catch { return send(400); }
+        run = (await store.submitExternal(key, body.prompt, chatAccess, title)).run;
       } else {
         const match = /^\/api\/agent-runs\/([a-f0-9-]{36})$/.exec(req.url ?? '');
         if (!match || req.method !== 'GET') return send(404);

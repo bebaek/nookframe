@@ -20,6 +20,11 @@ async function readInput(path: string): Promise<unknown> {
 const usage = 'Usage: nookframe jobs status | list | show ID | create --file FILE | update ID --revision N --file FILE | pause ID --revision N | resume ID --revision N | delete ID --revision N | preview ID | run ID --revision N --request-id UUID | runs [ID] | run-show RUN_ID | cancel RUN_ID';
 async function main() {
   const [group, command, ...args] = process.argv.slice(2);
+  if (group === 'threads') {
+    if (command !== 'rename' || args.length !== 2 || !args[0].endsWith('.jsonl')) throw new Error('Usage: nookframe threads rename ID TITLE');
+    const { ownerRequest } = await import('./command-cli.js');
+    return ownerRequest(`/api/threads/${encodeURIComponent(args[0])}`, 'PATCH', { title: args[1] });
+  }
   if (group !== 'jobs') throw new Error(usage);
   if (command === 'commands') {
     const { commandCli } = await import('./command-cli.js');

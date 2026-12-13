@@ -244,6 +244,18 @@ export class Workspaces {
       this.changed(agent.workspace);
     });
   }
+  async renameThread(id: string, title: string) {
+    this.threads.path(id); // Only saved sessions; never create a draft on a bad ID.
+    const lease = await this.connect(id);
+    try {
+      await this.serial(async () => {
+        const workspace = this.operationWorkspace(id);
+        await workspace.rename(title);
+        this.catalog = await this.threads.list();
+        this.changed(workspace);
+      });
+    } finally { lease.release(); }
+  }
   deleteThread(id: string): Promise<void> {
     return this.serial(async () => {
       if (this.closing) throw new Error('Workspace is shutting down');
