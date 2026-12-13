@@ -30,7 +30,12 @@ import { PresenceStore } from './agent-presence.js';
 import { explainModel } from './operations.js';
 import { createOpenAIQuotaReader } from './openai-quota.js';
 
-const extensionArgs = piExtensionArgs(process.env.NOOKFRAME_PI_EXTENSIONS);
+const extensionArgs = [
+  ...piExtensionArgs(process.env.NOOKFRAME_PI_EXTENSIONS),
+  ...['agent-presence', 'client-context', 'thread-title'].flatMap(name => [
+    '--extension', fileURLToPath(new URL(`./${name}-extension.${import.meta.url.endsWith('.ts') ? 'ts' : 'js'}`, import.meta.url)),
+  ]),
+];
 const promptExamples = parsePromptExamples(process.env.NOOKFRAME_PROMPT_EXAMPLES);
 const root = process.cwd();
 const workspaceDir = resolve(process.env.WORKSPACE_DIR ?? join(root, '.local/workspace'));
@@ -78,7 +83,7 @@ const workspace = new Workspaces(threads, threads.id(initialThread), (file, thre
     env: { ...(existingPi && !restricted ? { NOOKFRAME_PI_EXECUTABLE: existingPi.executable, ...(chatAccess ? { NOOKFRAME_PI_GUARD_PARENT: String(process.pid) } : {}) } : {}), NOOKFRAME_TMUX_SOCKET: terminalSocketPath(stateDir), NOOKFRAME_PRESENCE_DIR: restricted ? '' : presenceDir, NOOKFRAME_PRESENCE_THREAD_ID: threads.id(file), NOOKFRAME_JOBS_DIR: jobStore.directory, NOOKFRAME_IMAGE_STATE_DIR: stateDir, NOOKFRAME_IMAGE_THREAD_ID: threads.id(file), PI_CODING_AGENT_DIR: agentDir, PI_TELEMETRY: '0', MAIL_DIR: mailStore.root, CALENDAR_DIR: calendar.store.root, GOOGLE_DIR: calendar.store.google?.root ?? '', PUBLIC_ORIGIN: publicOrigin },
     provider: selection.model?.provider,
     model: selection.model?.id,
-    args: ['--session', file, '--session-dir', threads.sessionDirectory(file), ...(restricted ? backgroundArgs : [...extensionArgs, '--extension', fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './agent-presence-extension.ts' : './agent-presence-extension.js', import.meta.url)), '--extension', fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './client-context-extension.ts' : './client-context-extension.js', import.meta.url)), ...(existingPi ? [] : ['--no-approve']), '--skill', join(root, 'skills/mail/SKILL.md'), '--skill', join(root, 'skills/calendar/SKILL.md'), '--skill', join(root, 'skills/images/SKILL.md'), '--skill', join(root, 'skills/files/SKILL.md'), '--skill', join(root, 'skills/jobs/SKILL.md'), ...((process.platform === 'linux' && process.env.NOOKFRAME_NATIVE_SERVICE === '1' || process.platform === 'linux' && existingPi) ? ['--skill', join(root, 'skills/systemd-timer/SKILL.md')] : []), '--skill', join(root, 'skills/operations/SKILL.md')])],
+    args: ['--session', file, '--session-dir', threads.sessionDirectory(file), ...(restricted ? backgroundArgs : [...extensionArgs, ...(existingPi ? [] : ['--no-approve']), '--skill', join(root, 'skills/mail/SKILL.md'), '--skill', join(root, 'skills/calendar/SKILL.md'), '--skill', join(root, 'skills/images/SKILL.md'), '--skill', join(root, 'skills/files/SKILL.md'), '--skill', join(root, 'skills/jobs/SKILL.md'), ...((process.platform === 'linux' && process.env.NOOKFRAME_NATIVE_SERVICE === '1' || process.platform === 'linux' && existingPi) ? ['--skill', join(root, 'skills/systemd-timer/SKILL.md')] : []), '--skill', join(root, 'skills/operations/SKILL.md')])],
   });
   const controller = new Workspace(client, threadStateDir, selection, threads, true, background ? undefined : async context => {
     const disposition = await client.prompt(`/${clientContextCommand} ${JSON.stringify(context ?? null)}`);

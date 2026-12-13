@@ -83,6 +83,10 @@ test('mobile threads: real RPC histories, tab-local selection, URL reload, per-t
     await a.getByRole('button', { name: 'Thread & model', exact: true }).click();
     await a.getByLabel('Thread', { exact: true }).selectOption(second);
     await selected(a, second);
+    a.once('dialog', dialog => void dialog.accept('Renamed review'));
+    await a.getByRole('button', { name: 'Rename thread', exact: true }).click();
+    for (const page of [a, b]) await page.waitForFunction(() => document.title === 'Renamed review · Nookframe');
+    assert.equal((await store.list()).find(t => t.id === second)?.title, 'Renamed review');
     assert.equal(await a.getByLabel('Message', { exact: true }).inputValue(), '');
     await a.getByLabel('Thread', { exact: true }).selectOption(first);
     await selected(a, first);

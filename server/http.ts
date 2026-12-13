@@ -1,3 +1,4 @@
+import { threadTitle } from './thread-title.js';
 import { createServer } from 'node:http';
 import { PushNotifications } from './push.js';
 import { PushFocus } from './push-focus.js';
@@ -169,13 +170,35 @@ export function createApp(workspace: Workspace | Workspaces, config: { externalR
       } catch { res.writeHead(503).end(JSON.stringify({ error: 'Authentication service unavailable' })); }
       return;
     }
-    if (req.url === commandJobsPath || req.url?.startsWith(`${commandJobsPath}/`)) {
+    const rename = req.method === 'PATCH' && /^\/api\/threads\/([^/?]+)$/.exec(req.url ?? '');
+    if (rename || req.url === commandJobsPath || req.url?.startsWith(`${commandJobsPath}/`)) {
       const bearer = req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
       const trustedCli = () => sessions.verifyToken(bearer) || !!config.localAccess;
       const authenticated = () => trustedCli() || !!sessions.identify(req.headers.cookie, cookieName);
       if (req.headers.origin !== undefined && !acceptsOrigin(req.headers.origin)) { res.writeHead(403).end(); return; }
       if (!authenticated()) { res.writeHead(401).end(); return; }
       if (req.method !== 'GET' && !trustedCli() && !acceptsOrigin(req.headers.origin)) { res.writeHead(403).end(); return; }
+      if (rename) {
+        res.setHeader('Content-Type', 'application/json');
+        if (!pool) { res.writeHead(404).end(); return; }
+        if (req.headers['content-type']?.split(';')[0] !== 'application/json') { res.writeHead(415).end(); return; }
+        let id: string, title: string;
+        try {
+          id = decodeURIComponent(rename[1]);
+          let body = '';
+          req.setEncoding('utf8');
+          for await (const chunk of req) { body += chunk; if (body.length > 4096) throw new Error(); }
+          const data = JSON.parse(body);
+          if (Object.keys(data).length !== 1) throw new Error();
+          title = threadTitle(data.title);
+        } catch { res.writeHead(400).end(JSON.stringify({ error: 'Provide one single-line title (1–100 characters).' })); return; }
+        if (!authenticated()) { res.writeHead(401).end(); return; }
+        try {
+          await pool.renameThread(id, title);
+          res.end(JSON.stringify({ id, title }));
+        } catch { res.writeHead(409).end(JSON.stringify({ error: 'Cannot rename this thread. Check that it is saved, idle and available on this instance.' })); }
+        return;
+      }
       if (!config.commandStore) { res.writeHead(404).end(); return; }
       await commandHttp(req, res, config.commandStore, authenticated, () => !!config.restartProbe?.());
       return;

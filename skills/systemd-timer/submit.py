@@ -1,5 +1,7 @@
 """Submit one timer activation. No shell expansion, redirects, or credential output."""
 import argparse
+from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import http.client
 import json
 import os
@@ -28,6 +30,8 @@ def main():
     transport.add_argument('--origin')
     transport.add_argument('--socket')
     parser.add_argument('--name', required=True)
+    parser.add_argument('--title-template')
+    parser.add_argument('--timezone')
     parser.add_argument('--prompt-file', type=Path, required=True)
     parser.add_argument('--occurrence', default=os.getenv('TRIGGER_TIMER_REALTIME_USEC'))
     args = parser.parse_args()
@@ -39,7 +43,21 @@ def main():
     if origin.scheme == 'http' and origin.hostname not in ('127.0.0.1', 'localhost', '::1'):
         parser.error('HTTPS required off loopback')
     prompt = args.prompt_file.read_text(encoding='utf-8')
-    body = json.dumps({'prompt': prompt, 'notify': 'on_completion'}, ensure_ascii=False).encode()
+    payload = {'prompt': prompt, 'notify': 'on_completion'}
+    if args.title_template is not None:
+        if not args.timezone:
+            parser.error('--title-template requires --timezone')
+        try:
+            when = datetime.fromtimestamp(int(args.occurrence) // 1_000_000, ZoneInfo(args.timezone))
+        except (ValueError, OverflowError, OSError, ZoneInfoNotFoundError):
+            parser.error('invalid occurrence or timezone')
+        period = 'Morning' if when.hour < 12 else 'Afternoon' if when.hour < 18 else 'Evening'
+        title = (args.title_template.replace('{period}', period).replace('{date}', when.strftime('%b %d, %Y'))
+                 .replace('{time}', when.strftime('%H:%M')))
+        if '{' in title or '}' in title or not title.strip():
+            parser.error('expected a title with optional {period}, {date}, {time} placeholders')
+        payload['title'] = title
+    body = json.dumps(payload, ensure_ascii=False).encode()
     headers = {'Content-Type': 'application/json', 'Idempotency-Key': args.name + ':' + args.occurrence}
     if args.origin:
         headers['Authorization'] = 'Bearer ' + (Path(os.environ['CREDENTIALS_DIRECTORY']) / 'agent-run-token').read_text().strip()

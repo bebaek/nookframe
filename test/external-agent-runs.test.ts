@@ -26,12 +26,16 @@ test('timer helper submits once across retries; API is scoped and key survives r
   assert.equal((await post(body, { authorization: 'Bearer not-valid' })).status, 401);
   assert.equal((await post(body, { origin })).status, 403);
   assert.equal((await post({ ...body, tools: ['bash'] })).status, 400);
+  for (const title of [null, '', '  ', 'a\nb', 'a'.repeat(101), 42]) assert.equal((await post({ ...body, title })).status, 400);
   await writeFile(join(dir, 'agent-run-token'), token); await writeFile(join(dir, 'prompt'), body.prompt);
-  const trigger = () => promisify(execFile)('python3', ['skills/systemd-timer/submit.py', '--name', 'demo', '--origin', origin, '--prompt-file', join(dir, 'prompt')], { env: { PATH: process.env.PATH, CREDENTIALS_DIRECTORY: dir, TRIGGER_TIMER_REALTIME_USEC: '12345' } });
+  const trigger = () => promisify(execFile)('python3', ['skills/systemd-timer/submit.py', '--title-template', '{period} review · {date} {time}', '--timezone', 'America/Chicago', '--name', 'demo', '--origin', origin, '--prompt-file', join(dir, 'prompt')], { env: { PATH: process.env.PATH, CREDENTIALS_DIRECTORY: dir, TRIGGER_TIMER_REALTIME_USEC: '12345' } });
   const [a, b] = await Promise.all([trigger(), trigger()]); assert.equal(a.stdout, b.stdout);
   const [run] = await store.runs(); assert.match(a.stdout, new RegExp(run.id));
   assert.equal((await store.runs()).length, 1); assert.deepEqual(await store.list(), []);
-  assert.equal((await post({ prompt: 'changed' })).status, 409);
+  assert.equal(run.title, 'Evening review · Dec 31, 1969 18:00');
+  assert.equal((await post({ ...body, title: 'different' })).status, 409);
+  assert.equal((await post({ ...body, title: run.title })).status, 202);
+  assert.equal((await post({ prompt: 'changed', title: run.title })).status, 409);
   const threadId = randomUUID() + '.jsonl';
   await store.transition(run.id, ['queued'], { status: 'running', threadId });
   const status = await fetch(url + '/' + run.id, { headers });

@@ -35,20 +35,24 @@ export async function commandCli(args: string[], readInput: (file: string) => Pr
   } else if (action === 'acknowledge' && isId && revFlag === '--verified-processes-exited' && args.length === 3) {
     method = 'POST'; path = `/runs/${id}/acknowledge`; input = { verifiedProcessesExited: true };
   } else throw new Error(usage);
+  return ownerRequest(commandJobsPath + path, method, input, action === 'output');
+}
+
+export async function ownerRequest(path: string, method: string, input?: unknown, binary = false) {
   const base = new URL(process.env.NOOKFRAME_COMMAND_JOBS_ORIGIN || process.env.PUBLIC_ORIGIN || `http://127.0.0.1:${process.env.PORT || 3000}`);
   const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname);
   if ((base.protocol !== 'https:' && !(base.protocol === 'http:' && loopback)) || base.username || base.password || base.pathname !== '/' || base.search || base.hash) throw new Error('Use an HTTPS owner origin or a loopback HTTP origin');
   const tokenFile = process.env.NOOKFRAME_COMMAND_JOBS_TOKEN_FILE || process.env.ACCESS_TOKEN_FILE;
   const token = tokenFile ? (await readFile(tokenFile, 'utf8')).trim() : '';
   if (!loopback && !token) throw new Error('Set NOOKFRAME_COMMAND_JOBS_TOKEN_FILE for the owner');
-  const response = await fetch(new URL(`${commandJobsPath}${path}`, base), {
+  const response = await fetch(new URL(path, base), {
     method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(input !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     body: input === undefined ? undefined : JSON.stringify(input), signal: AbortSignal.timeout(10000), redirect: 'error',
   });
   if (!response.ok) {
     const message = await response.json().catch(() => null) as { error?: string } | null;
-    throw new Error(message?.error || `Command job API returned HTTP ${response.status}`);
+    throw new Error(message?.error || `Owner API returned HTTP ${response.status}`);
   }
-  if (action === 'output') process.stdout.write(Buffer.from(await response.arrayBuffer()));
+  if (binary) process.stdout.write(Buffer.from(await response.arrayBuffer()));
   else console.log(JSON.stringify(await response.json(), null, 2));
 }

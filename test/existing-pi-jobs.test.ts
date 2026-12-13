@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -40,7 +41,7 @@ for (const external of [false, true, 'self']) test(`native job external=${extern
   const apiPort = (reservation.address() as { port: number }).port;
   await new Promise<void>(resolve => reservation.close(() => resolve()));
   const origin = `http://127.0.0.1:${apiPort}`;
-  const submit = () => fetch(origin + '/api/agent-runs', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'idempotency-key': 'fixture:123', 'content-type': 'application/json' }, body: JSON.stringify({ prompt: 'Reply with job OK' }) });
+  const submit = () => fetch(origin + '/api/agent-runs', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'idempotency-key': 'fixture:123', 'content-type': 'application/json' }, body: JSON.stringify({ prompt: 'Reply with job OK', title: 'Scheduled review' }) });
   const child = spawn(process.execPath, [resolve('dist/server/main.js')], { env: {
     PATH: process.env.PATH, HOME: root, PORT: String(apiPort), PUBLIC_ORIGIN: origin, NOOKFRAME_AGENT_RUN_TOKEN_FILE: tokenFile, NOOKFRAME_LOCAL_ACCESS: '1', NOOKFRAME_PI_MODE: 'existing', NOOKFRAME_PI_BIN: launcher, TEST_PI: cli, TEST_ARGS: log,
     PI_CODING_AGENT_DIR: profile, PI_CODING_AGENT_SESSION_DIR: sessions, WORKSPACE_DIR: root, STATE_DIR: join(root, 'state'), NOOKFRAME_JOBS_DIR: jobs.directory, NOOKFRAME_JOBS_SLOT: 'test', NOOKFRAME_SLOT: 'test', PI_OFFLINE: '1', PI_TELEMETRY: '0',
@@ -65,12 +66,22 @@ for (const external of [false, true, 'self']) test(`native job external=${extern
         if ((await readFile(log, 'utf8')).split('\n').includes(file)) {
           const tools = requests[0].tools.map((x: any) => x.function.name).sort();
           if (external === 'self') {
+            assert.ok(tools.includes('rename_thread'));
             assert.ok(tools.includes('bash')); assert.ok(JSON.stringify(requests[0]).includes('skills/mail/SKILL.md'));
           } else assert.deepEqual(tools, ['find', 'grep', 'ls', 'read']);
           assert.match(await readFile(file, 'utf8'), /job OK/);
           if (external === true) {
+            const title = async () => (await threads.list()).find(t => t.id === run.threadId)?.title;
+            assert.equal(await title(), 'Scheduled review');
+            const patch = (name: string, source = origin) => fetch(`${origin}/api/threads/${run.threadId}`, { method: 'PATCH', headers: { origin: source, 'content-type': 'application/json' }, body: JSON.stringify({ title: name }) });
+            assert.equal((await patch('bad', 'https://example.org')).status, 403);
+            assert.equal((await patch(' ')).status, 400);
+            assert.equal((await patch('Updated')).status, 200);
+            assert.equal(await title(), 'Updated');
+            await promisify(execFile)(process.execPath, [resolve('dist/server/jobs/cli.js'), 'threads', 'rename', run.threadId!, 'Manual title'], { env: { PUBLIC_ORIGIN: origin, PATH: process.env.PATH } });
             const replay = await submit(); assert.equal(replay.status, 202);
             assert.deepEqual(await replay.json(), { run_id: run.id, status: 'completed', thread_url: '/#thread=' + run.threadId });
+            assert.equal(await title(), 'Manual title');
             assert.equal((await jobs.runs()).length, 1); assert.equal(requests.length, 1);
           }
           return;

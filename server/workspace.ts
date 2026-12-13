@@ -11,7 +11,7 @@ import { ResponseImages } from './response-images.js';
 import { notificationSummary } from '../shared/notification-summary.js';
 import { parseClientContext, type ClientContext } from '../shared/client-context.js';
 
-export type Agent = Pick<RpcClient, 'onEvent' | 'getSessionStats' | 'getState' | 'getEntries' | 'prompt' | 'clearQueue' | 'abort' | 'stop' | 'getAvailableModels' | 'setModel' | 'switchSession'> & { hasExited?(): boolean };
+export type Agent = Pick<RpcClient, 'onEvent' | 'getSessionStats' | 'getState' | 'getEntries' | 'prompt' | 'clearQueue' | 'abort' | 'stop' | 'getAvailableModels' | 'setModel' | 'switchSession'> & Partial<Pick<RpcClient, 'setSessionName'>> & { hasExited?(): boolean };
 export type RestartBlocker = 'busy' | 'unconfirmed';
 const clip = (text: string) => text.length > 24000 ? text.slice(0, 24000) + '\n[display truncated]' : text;
 function contentText(content: unknown): string {
@@ -57,8 +57,24 @@ export class Workspace {
     this.state.notice = 'Stopping background agent… Waiting for confirmed process exit.';
     this.changed();
   }
-  startBackground(text: string) {
+  async rename(title: string) {
+    if (!this.state.available || !this.idle || !this.agent.setSessionName || this.draining()) throw new Error('Thread unavailable');
+    this.state.threadChanging = true;
+    this.changed();
+    try {
+      await this.agent.setSessionName(title);
+      this.updateTitle(title);
+    } finally { this.state.threadChanging = false; this.changed(); }
+  }
+  private updateTitle(title: string) {
+    this.state.threads = this.state.threads.map(t => t.id === this.state.threadId ? { ...t, title } : t);
+  }
+  async startBackground(text: string, title?: string) {
     if (!this.state.backgroundRun) throw new Error('Not a background workspace');
+    if (title) {
+      if (!this.agent.setSessionName) throw new Error('Session naming unsupported');
+      await this.agent.setSessionName(title);
+    }
     return this.submit(text);
   }
   private heartbeat?: ReturnType<typeof setInterval>;
@@ -293,6 +309,7 @@ export class Workspace {
   private event(event: JsonAgentSessionEvent) {
     if (this.state.threadChanging) return;
     switch (event.type) {
+      case 'session_info_changed': if (event.name) this.updateTitle(event.name); break;
       case 'agent_start': this.finalSummary = ''; this.state.busy = true; break;
       case 'message_start':
         if (event.message.role === 'assistant') { this.finalSummary = ''; this.blocks.clear(); this.state.liveText = ''; }
@@ -309,7 +326,7 @@ export class Workspace {
           const title = contentText(event.message.content).replace(/\s+/g, ' ').slice(0, 100) || 'New thread';
           this.state.threads = this.state.threads.map(thread => thread.id !== this.state.threadId ? thread : {
             ...thread, updatedAt: new Date().toISOString(),
-            title: thread.title === 'New thread' ? title : thread.title,
+            title: !this.state.messages.length && thread.title === 'New thread' ? title : thread.title,
           });
         }
         this.append(event.message);
