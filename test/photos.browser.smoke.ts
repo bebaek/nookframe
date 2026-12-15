@@ -108,7 +108,27 @@ test('photos browser: HEIC preview, image-only send, paste/drop, failure retains
     assert.equal(externalRequests, 0);
     assert.equal(await page.getByRole('link', { name: 'Open full size: Blue chart' }).getAttribute('target'), '_blank');
     event({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: `![Missing](/response-images/${'0'.repeat(64)})` }] } });
-    await page.getByText('Missing: image unavailable', { exact: true }).waitFor();
+    const missing = page.getByText('Missing: image unavailable', { exact: true });
+    await missing.waitFor();
+    const response = page.locator('.message.assistant').filter({ hasText: 'Final image result.' });
+    const source = response.getByRole('button', { name: 'Markdown source' });
+    const expected = content + '\n\nImage rendering complete.\n\nFinal image result.';
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
+      async writeText(value: string) { document.body.dataset.copied = value; },
+    } }));
+    for (const raw of [false, true]) {
+      if (raw) await source.click();
+      const copy = response.getByRole('button', { name: 'Copy Markdown' });
+      await copy.scrollIntoViewIfNeeded();
+      await copy.click();
+      await page.waitForFunction(() => document.body.dataset.copied !== undefined, undefined, { timeout: 3000 });
+      assert.equal(await page.evaluate(() => { const value = document.body.dataset.copied; delete document.body.dataset.copied; return value; }), expected);
+    }
+    assert.equal(await response.locator('.markdown-source').textContent(), expected);
+    assert.equal(await response.locator('img').count(), 0);
+    assert.ok(await missing.isVisible());
+    await source.click();
+    await response.getByRole('table').waitFor();
     await page.reload();
     await page.getByText('Ready', { exact: true }).waitFor();
     await page.waitForFunction(() => { const img = document.querySelector('.markdown img') as HTMLImageElement; return img?.complete && img.naturalWidth > 0; });
