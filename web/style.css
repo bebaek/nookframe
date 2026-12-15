@@ -127,7 +127,10 @@ header:has(.view-picker) > .badge { margin-left: 0; }
 .controls-note { color: #9aabbe; font-size: 12px; }
 .chat-controls .thread-picker, .chat-controls .model-picker { padding: 16px 0; }
 .conversation-context { display: flex; gap: 12px; flex-shrink: 0; padding: 6px 16px; color: #9aabbe; font-size: 12px; white-space: nowrap; overflow: hidden; }
-.conversation-context { align-items: center; }
+.conversation-context { align-items: center; flex-wrap: wrap; }
+.chat-controls .conversation-context .tool-visibility { margin-left: auto; }
+.chat-controls .conversation-context .conversation-title { flex-basis: 45%; }
+.tool-notice { overflow-wrap: anywhere; font-size: 13px; margin-block: 8px; }
 .conversation-context button { font-size: inherit; padding: 2px 8px; }
 .token-usage { padding: 4px 16px; max-height: 30vh; overflow: auto; font-size: 13px; }
 .token-usage caption, .token-usage th { text-align: left; }
