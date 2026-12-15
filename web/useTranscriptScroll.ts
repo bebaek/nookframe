@@ -8,6 +8,17 @@ export function useTranscriptScroll(active: boolean, threadId: string | undefine
   const geometry = useRef({ height: 0, viewport: 0, top: 0 });
   const readingAnchor = useRef<number | 'bottom' | null>(null);
 
+  const messageAnchor = useRef<{ node: HTMLElement; top: number } | null>(null);
+
+  function preserveMessage() {
+    const el = transcript.current;
+    if (!el || follow.current || !el.clientHeight) return;
+    const top = el.getBoundingClientRect().top;
+    const messages = Array.from(el.querySelectorAll<HTMLElement>('.message.user, .message.assistant'));
+    const node = messages.find(message => message.getBoundingClientRect().bottom > top) ?? messages.at(-1);
+    if (node) messageAnchor.current = { node, top: node.getBoundingClientRect().top };
+  }
+
   function preservePosition(keepBottom = false) {
     const el = transcript.current;
     if (!el) return;
@@ -21,7 +32,11 @@ export function useTranscriptScroll(active: boolean, threadId: string | undefine
   function sync() {
     const el = transcript.current;
     if (!el || !el.clientHeight) return; // Hidden terminal/chat tabs have no useful geometry.
-    if (readingAnchor.current !== null) {
+    const anchor = messageAnchor.current;
+    messageAnchor.current = null;
+    if (!follow.current && anchor?.node.isConnected) {
+      el.scrollTop += anchor.node.getBoundingClientRect().top - anchor.top;
+    } else if (readingAnchor.current !== null) {
       el.scrollTop = readingAnchor.current === 'bottom'
         ? el.scrollHeight : readingAnchor.current + el.getBoundingClientRect().top;
       readingAnchor.current = null;
@@ -64,5 +79,5 @@ export function useTranscriptScroll(active: boolean, threadId: string | undefine
     sync();
   }
 
-  return { transcript, content, onScroll, preservePosition, resume };
+  return { transcript, content, onScroll, preservePosition, preserveMessage, resume };
 }

@@ -42,6 +42,9 @@ function App() {
   const viewPicker = useRef<HTMLSelectElement>(null);
   const clientContext = useClientContext();
   const [usageThread, setUsageThread] = useState<string>();
+  const [hideTools, setHideTools] = useState(() => {
+    try { return localStorage.getItem('nookframe.hideTools') === 'true'; } catch { return false; }
+  });
   const [token, setToken] = useState('');
   const [signedIn, setSignedIn] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
@@ -454,7 +457,14 @@ function App() {
   }, [signedIn, checkingAuth]);
 
   const threadButton = <button type="button" className="secondary" popoverTarget="chat-controls" aria-label="Thread & model" title="Thread & model">Thread</button>;
-  const contextBar = <div className="conversation-context" title={state?.model}><span className="conversation-title">{threadTitle || (state?.threadId ? 'New thread (unsaved)' : 'Chat')}</span><span>{state?.model.split('/').at(-1)}</span>{!mobile && threadButton}{state && <button type="button" aria-expanded={usageThread === state.threadId} onClick={() => {
+  const contextBar = <div className="conversation-context" title={state?.model}><span className="conversation-title">{threadTitle || (state?.threadId ? 'New thread (unsaved)' : 'Chat')}</span><span>{state?.model.split('/').at(-1)}</span>{!mobile && threadButton}
+    <button type="button" className="secondary tool-visibility" onClick={() => {
+      scroll.preserveMessage();
+      setHideTools(!hideTools);
+      try { localStorage.setItem('nookframe.hideTools', String(!hideTools)); } catch { /* Session only. */ }
+      if (mobile) document.getElementById('chat-controls')?.hidePopover();
+    }}>{hideTools ? 'Show tool calls' : 'Hide tool calls'}</button>
+    {state && <button type="button" aria-expanded={usageThread === state.threadId} onClick={() => {
     setUsageThread(usageThread === state.threadId ? undefined : state.threadId);
     if (mobile) { setTab('chat'); document.getElementById('chat-controls')?.hidePopover(); }
   }}>Usage{state.contextUsage && ` · ${state.contextUsage.percent?.toFixed(1) ?? '?'}% context`}</button>}</div>;
@@ -545,7 +555,22 @@ function App() {
             }}>{example}</button>
           )}</div>}
         </div>}
-        {state?.messages.map(message => message.tool ? <ToolCard key={`${state.threadId}:${message.tool.id}`} tool={message.tool} /> : <article key={message.id} className={`message ${message.role}`}>{message.role !== 'assistant' && <label>{message.role === 'toolResult' ? 'Tool result' : message.role}</label>}{message.role === 'toolResult' ? <details><summary>Output</summary><pre>{message.text}</pre></details> : message.role === 'assistant' ? <MessageContent key={state.threadId} text={message.text} openPreview={openPreview} /> : <UserMessageContent text={message.text} openPreview={openPreview} />}<PhotoPreviews photos={message.photos} /><ResponseImages images={message.images} />{message.details && <details><summary>Tool calls</summary><pre>{message.details}</pre></details>}{message.error && <p className="error">{message.error}</p>}</article>)}
+        {state?.messages.map(message => {
+          const tool = message.tool;
+          if (tool) {
+            const key = `${state.threadId}:${tool.id}`;
+            if (!hideTools) return <ToolCard key={key} tool={tool} />;
+            if (tool.status === 'succeeded') return null;
+            const failed = tool.status === 'failed' || tool.status === 'interrupted';
+            return <p key={key} className={failed ? 'error tool-notice' : 'tool-status tool-notice'}>
+              {tool.name} · {tool.status}{failed && tool.output && `: ${tool.output.slice(0, 180)}${tool.output.length > 180 ? '…' : ''}`}
+            </p>;
+          }
+          if (hideTools && (message.role === 'toolResult' || message.role === 'tool')) {
+            return message.error ? <p key={message.id} className="error">{message.error}</p> : null;
+          }
+          return <article key={message.id} className={`message ${message.role}`}>{message.role !== 'assistant' && <label>{message.role === 'toolResult' ? 'Tool result' : message.role}</label>}{message.role === 'toolResult' ? <details><summary>Output</summary><pre>{message.text}</pre></details> : message.role === 'assistant' ? <MessageContent key={state.threadId} text={message.text} openPreview={openPreview} /> : <UserMessageContent text={message.text} openPreview={openPreview} />}<PhotoPreviews photos={message.photos} /><ResponseImages images={message.images} />{!hideTools && message.details && <details><summary>Tool calls</summary><pre>{message.details}</pre></details>}{message.error && <p className="error">{message.error}</p>}</article>;
+        })}
         {state?.liveText && <article className="message assistant"><MessageContent key={state.threadId} text={state.liveText} streaming /></article>}
         </div>
       </main>
