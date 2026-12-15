@@ -11,6 +11,17 @@
 .agent-presence article { border-top: 1px solid #46576a; padding: 8px 0; }
 .agent-presence p { margin: 4px 0; }
 .agent-presence summary { cursor: pointer; }
+.response-heading { display: flex; align-items: center; justify-content: space-between; margin: -8px -6px 6px 0; }
+.message .response-heading label { margin: 0; }
+.response-actions { display: flex; gap: 4px; }
+.response-actions button { min-height: 44px; min-width: 44px; padding: 0 9px; font-size: 13px; color: #b7c7d8; background: transparent; }
+.response-actions button:first-child { font-family: monospace; }
+.response-actions button:hover, .response-actions button[aria-pressed=true] { background: #29333f; color: #a1dfcb; }
+@media (hover: hover) and (pointer: fine) {
+  .response-actions button { min-height: 30px; }
+  .message:not(:hover):not(:focus-within) .response-actions:not(:has([aria-pressed=true])) { opacity: .55; }
+}
+.markdown-source { margin: 0; max-height: none; font-size: 14px; user-select: text; }
 .markdown { line-height: 1.6; overflow-wrap: anywhere; }
 .markdown > :first-child { margin-top: 0; }
 .markdown > :last-child { margin-bottom: 0; }

@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { ResponseImage } from '../shared/protocol';
@@ -38,6 +38,30 @@ const markdownComponents: Components = {
     a: MarkdownLink,
     img: ({ src, alt }) => <ImagePreview key={typeof src === 'string' ? src : ''} url={typeof src === 'string' ? src : ''} description={alt || 'Response image'} />,
 };
-export function MessageContent({ text, openPreview }: { text: string; openPreview?: OpenHtmlPreview }) {
-  return <PreviewContext.Provider value={openPreview}><div className="markdown"><Markdown remarkPlugins={[remarkGfm]} skipHtml urlTransform={safeLink} components={markdownComponents}>{text}</Markdown></div></PreviewContext.Provider>;
+export function MessageContent({ text, openPreview, streaming = false }: { text: string; openPreview?: OpenHtmlPreview; streaming?: boolean }) {
+  const [raw, setRaw] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(''), 2500);
+    return () => clearTimeout(timer);
+  }, [feedback]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setFeedback('Copied');
+    } catch {
+      setFeedback('Copy failed');
+    }
+  }
+  return <>
+    <div className="response-heading">
+      <label>{streaming ? 'pi · writing' : 'assistant'}</label>
+      {text && <div className="response-actions">
+        <button type="button" aria-label="Markdown source" aria-pressed={raw} title={raw ? 'Show rendered Markdown' : 'Show Markdown source'} onClick={() => setRaw(!raw)}>{'</>'}</button>
+        <button type="button" aria-label="Copy Markdown" title="Copy Markdown" onClick={copy}><span role="status">{feedback || 'Copy'}</span></button>
+      </div>}
+    </div>
+    {raw ? <pre className="markdown-source">{text}</pre> : <PreviewContext.Provider value={openPreview}><div className="markdown"><Markdown remarkPlugins={[remarkGfm]} skipHtml urlTransform={safeLink} components={markdownComponents}>{text}</Markdown></div></PreviewContext.Provider>}
+  </>;
 }
