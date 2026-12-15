@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math-extended';
+import rehypeKatex from 'rehype-katex';
 import type { ResponseImage } from '../shared/protocol';
 import { PreviewButton, publishedHtmlArtifact, type OpenHtmlPreview } from './HtmlPreview';
 
@@ -62,6 +64,6 @@ export function MessageContent({ text, openPreview, streaming = false }: { text:
         <button type="button" aria-label="Copy Markdown" title="Copy Markdown" onClick={copy}><span role="status">{feedback || 'Copy'}</span></button>
       </div>}
     </div>
-    {raw ? <pre className="markdown-source">{text}</pre> : <PreviewContext.Provider value={openPreview}><div className="markdown"><Markdown remarkPlugins={[remarkGfm]} skipHtml urlTransform={safeLink} components={markdownComponents}>{text}</Markdown></div></PreviewContext.Provider>}
+    {raw ? <pre className="markdown-source">{text}</pre> : <PreviewContext.Provider value={openPreview}><div className="markdown"><Markdown remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: false }]]} rehypePlugins={[[rehypeKatex, { output: 'mathml', trust: false, maxSize: 10 }]]} skipHtml urlTransform={safeLink} components={markdownComponents}>{text}</Markdown></div></PreviewContext.Provider>}
   </>;
 }
