@@ -23,6 +23,8 @@
 }
 .markdown-source { margin: 0; max-height: none; font-size: 14px; user-select: text; }
 .markdown { line-height: 1.6; overflow-wrap: anywhere; }
+.markdown .katex:has(> math[display="block"]) { display: block; overflow-x: auto; padding-block: .4em; margin-block: 1em; }
+.markdown math[display="block"] { width: max-content; margin-inline: auto; }
 .markdown > :first-child { margin-top: 0; }
 .markdown > :last-child { margin-bottom: 0; }
 .markdown pre { overflow-x: auto; white-space: pre; }

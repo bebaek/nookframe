@@ -200,8 +200,10 @@ container before enabling integrations or handling untrusted content.
 
 ## Response images and Markdown
 
-Assistant responses render Markdown, including while streaming. Raw HTML and
-unsafe links are disabled. External images are shown as links, never loaded
+Assistant responses render Markdown, including while streaming. Use `\(…\)` for
+inline math and `\[…\]` on its own lines for display math. Single dollar signs
+stay literal. The source toggle and Copy button preserve the original Markdown.
+Raw HTML and unsafe links are disabled. External images are shown as links, never loaded
 inline; the browser's same-origin image policy remains unchanged.
 
 Image blocks returned by tools (for example, reading a PNG screenshot) appear in

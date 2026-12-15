@@ -64,7 +64,12 @@ test('photos browser: HEIC preview, image-only send, paste/drop, failure retains
     page.on('request', request => { if (request.url().includes('external.invalid')) externalRequests++; });
     const markdown = `**Image result**\n\n![Blue chart](${imageUrl})\n\n![Tracking](https://external.invalid/pixel.png)\n\n[unsafe](javascript:alert(1))\n\n<img src="https://external.invalid/raw.png" onerror="alert(1)">`;
     const tableMarkdown = '\n\n| Left | Center | Right | Empty | Unicode | Wide |\n| :--- | :---: | ---: | --- | --- | --- |\n| **Bold** | `code` | 456 | | 한글 🎉 | Long text that should wrap naturally in a table cell. |\n| Left \\| Right | [Example](https://example.com) | 23 | | 日本語 | More text |';
-    const content = markdown + tableMarkdown;
+    const equation = String.raw`\[
+I=\frac{V_{\mathrm{ref}}}{R}
+ =\frac{2.5\ \mathrm{V}}{250\ \mathrm{k\Omega}}
+ =10\ \mathrm{\mu A}
+\]`;
+    const content = markdown + tableMarkdown + '\n\n' + equation + '\n\nInline \\(x^2\\), literal `\\(x^2\\)`, prices $5 and $10.';
     let releaseImage!: () => void;
     const imageGate = new Promise<void>(resolve => { releaseImage = resolve; });
     await page.route(`**${imageUrl}`, async route => {
@@ -111,6 +116,12 @@ test('photos browser: HEIC preview, image-only send, paste/drop, failure retains
     const missing = page.getByText('Missing: image unavailable', { exact: true });
     await missing.waitFor();
     const response = page.locator('.message.assistant').filter({ hasText: 'Final image result.' });
+    const display = response.locator('math[display="block"]');
+    assert.equal(await display.locator('mfrac').count(), 2);
+    assert.equal(await display.locator('msub').count(), 1);
+    assert.equal(await response.locator('math').count(), 2);
+    assert.equal(await response.locator('math msup').count(), 1);
+    assert.equal(await response.locator('code').filter({ hasText: '\\(x^2\\)' }).count(), 1);
     const source = response.getByRole('button', { name: 'Markdown source' });
     const expected = content + '\n\nImage rendering complete.\n\nFinal image result.';
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
