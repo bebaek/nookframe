@@ -5,6 +5,17 @@ import lockfile from 'proper-lockfile';
 import type { WorkspaceLease, Workspaces } from '../workspaces.js';
 import { JobStore, type JobRun, type RunStatus } from './store.js';
 
+import { notificationSummary } from '../../shared/notification-summary.js';
+
+function externalPreview(run: JobRun, status: RunStatus, text: string) {
+  if (!run.externalKey) return '';
+  // A standalone section heading often precedes the first actual finding.
+  const result = status === 'completed'
+    ? notificationSummary(text.trimStart().replace(/^#{1,6}[ \t]+[^\n]*\n\s*/, '')) || 'Completed'
+    : status === 'timed_out' ? 'Timed out' : status === 'cancelled' ? 'Cancelled' : 'Failed';
+  return notificationSummary(run.title ? `${run.title}: ${result}` : result);
+}
+
 export class JobRunner {
   private timer?: ReturnType<typeof setInterval>;
   private release?: () => Promise<void>;
@@ -13,7 +24,7 @@ export class JobRunner {
   private compromised = false;
   private lastScheduleCheck = -Infinity;
   private active?: { run: JobRun; lease: WorkspaceLease; deadline: number };
-  constructor(private store: JobStore, private pool: Workspaces, private notify: (threadId: string) => Promise<void> = async () => {}) {}
+  constructor(private store: JobStore, private pool: Workspaces, private notify: (threadId: string, summary: string) => Promise<void> = async () => {}) {}
   async start() {
     const directory = join(this.store.directory, 'runner');
     await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -113,7 +124,7 @@ export class JobRunner {
         notify = await this.store.finish(active.run.id, status, text.slice(0, 24000), key);
       });
       active.lease.release(); this.active = undefined;
-      if (notify) void this.notify(threadId).catch(() => { /* Best effort; never replay a job for a push failure. */ });
+      if (notify) void this.notify(threadId, externalPreview(active.run, status, text)).catch(() => { /* Best effort; never replay a job for a push failure. */ });
     } catch (error) {
       this.closing = true;
       // A failed ledger write must not leave the agent executing indefinitely.

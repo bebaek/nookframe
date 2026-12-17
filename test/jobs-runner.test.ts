@@ -25,6 +25,7 @@ async function fixture(max = 4) {
       async getAvailableModels() { return [{ provider: 'test', id: 'model' }]; },
       async getEntries() { return { entries: [], leafId: null }; },
       async prompt() { record.prompts++; return 'started'; },
+      async setSessionName() {},
       async clearQueue() {},
       async abort() { record.emit({ type: 'agent_settled', aborted: true }); },
       async stop() { record.stops++; await record.stop?.(); },
@@ -34,8 +35,8 @@ async function fixture(max = 4) {
     if ((await store.runs()).some(r => r.threadId === id && activeRun(r))) throw new Error('Background ownership uncertain');
   });
   await pool.initialize();
-  const notifications: string[] = [];
-  const runner = new JobRunner(store, pool, async id => { notifications.push(id); });
+  const notifications: { id: string; summary: string }[] = [];
+  const runner = new JobRunner(store, pool, async (id, summary) => { notifications.push({ id, summary }); });
   const job = await store.create(input);
   const request = () => store.requestRun(job.id, job.revision, randomUUID());
   return { dir, store, threads, records, pool, runner, job, request, notifications, async close() { await runner.close(); await pool.close(); await rm(dir, { recursive: true, force: true }); } };
@@ -114,6 +115,21 @@ test('completion is recorded separately from interactive follow-up', async () =>
   } finally { await f.close(); }
 });
 
+test('external briefing preview includes the title and first finding, not the whole report', async () => {
+  const f = await fixture();
+  try {
+    await f.store.submitExternal('review:1', 'Review mail', true, 'Morning Briefing');
+    await f.runner.tick();
+    const text = '## Needs attention\n\n- **Two replies** due today.\n\nOther details';
+    f.records[0].emit({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } });
+    f.records[0].emit({ type: 'agent_settled', aborted: false });
+    await f.runner.tick();
+    const [run] = await f.store.runs();
+    assert.equal(run.summary, text);
+    assert.deepEqual(f.notifications, [{ id: run.threadId, summary: 'Morning Briefing: Two replies due today.' }]);
+  } finally { await f.close(); }
+});
+
 test('attention alerts only for new explicit findings, targeting the run thread', async () => {
   const f = await fixture();
   try {
@@ -122,7 +138,7 @@ test('attention alerts only for new explicit findings, targeting the run thread'
       const record = f.records.at(-1)!;
       record.emit({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: `Private report\nNOOKFRAME_ATTENTION ${decision}` }] } });
       record.emit({ type: 'agent_settled', aborted: false }); await f.runner.tick();
-      assert.deepEqual(f.notifications.splice(0), notify ? [(await f.store.getRun(run.id)).threadId] : []);
+      assert.deepEqual(f.notifications.splice(0), notify ? [{ id: (await f.store.getRun(run.id)).threadId, summary: '' }] : []);
     }
   } finally { await f.close(); }
 });

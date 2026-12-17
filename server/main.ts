@@ -100,7 +100,7 @@ const workspace = new Workspaces(threads, threads.id(initialThread), (file, thre
   if ((await jobStore.runs()).some(run => run.threadId === id && activeRun(run))) throw new Error('Background run is owned by its runner or termination is uncertain. Open it on the owning slot; do not start another writer.');
 }, draftModel, !!existingPi);
 await workspace.initialize();
-const jobRunner = process.env.NOOKFRAME_JOBS_SLOT && process.env.NOOKFRAME_JOBS_SLOT === process.env.NOOKFRAME_SLOT ? new JobRunner(jobStore, workspace, threadId => app.notifyJob(threadId)) : undefined;
+const jobRunner = process.env.NOOKFRAME_JOBS_SLOT && process.env.NOOKFRAME_JOBS_SLOT === process.env.NOOKFRAME_SLOT ? new JobRunner(jobStore, workspace, (threadId, summary) => app.notifyJob(threadId, summary)) : undefined;
 const commandStore = process.env.NOOKFRAME_COMMAND_JOBS === '1' ? new CommandStore(resolve(process.env.NOOKFRAME_COMMAND_JOBS_DIR ?? join(stateDir, 'command-jobs'))) : undefined;
 const commandRunner = commandStore && new CommandRunner(commandStore, workspaceDir, draining, run => app.notifyCommand(run));
 const modelOperations = new ModelOperations(stateDir, agentDir, process.env, id => workspace.operationWorkspace(id), !!existingPi);
