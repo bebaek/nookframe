@@ -721,7 +721,7 @@ export function createApp(workspace: Workspace | Workspaces, config: { externalR
   });
   return {
     notifyCommand: async (run: CommandRun) => await push?.notifyCommand(commandTarget(run)) ?? 'unavailable',
-    notifyJob: async (threadId: string) => { await push?.notify(undefined, [threadId]); },
+    notifyJob: async (threadId: string, summary: string) => { await push?.notify(undefined, [threadId], new Map([[threadId, summary]])); },
     server,
     async close() {
       unsubscribe();
