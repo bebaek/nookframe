@@ -21,7 +21,12 @@ or credential file contents. Never change OAuth configuration to answer a query.
    shell argument; never interpolate untrusted provider text into shell code.
    `calendarctl calendars clear ALIAS` clears local selection on request.
 4. `calendarctl agenda ALIAS --days 7` fetches the selected calendars live. The
-   window starts now; days must be 1–31. No cache or background sync exists.
+   default is seven days from now. Use `--from` for any past or future start,
+   with `--days N` (positive 24-hour periods) or `--to` (exclusive end).
+   Dates mean midnight UTC. For local dates use explicit offsets on both ends,
+   e.g. `--from 2027-03-14T00:00:00-06:00 --to 2027-03-15T00:00:00-05:00`.
+   Add `--query 'terms'` for Google text search within that window. Omit it
+   when looking for untitled events. No cache or background sync exists.
    Run separately per requested account.
 
 ## Confirmed event changes

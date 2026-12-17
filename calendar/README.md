@@ -22,8 +22,13 @@ selected automatically. Free/busy-only sources cannot be selected for details.
 Clear removes the selection. Choices persist privately under `selections/` in
 CALENDAR_DIR, separately from account credentials and reconnect operations.
 
-Agenda fetches selected calendars live for a rolling window starting now (default
-7 days, allowed 1–31). Recurring events are expanded by Google, cancelled events
+Agenda fetches selected calendars live, defaulting to seven days from now.
+Use `--from` for a past or future start and either `--days N` (positive 24-hour
+periods) or `--to` (exclusive end). Dates (`YYYY-MM-DD`) mean midnight UTC.
+For local days, use timestamps with seconds and explicit offsets at each boundary,
+e.g. `--from 2027-03-14T00:00:00-06:00 --to 2027-03-15T00:00:00-05:00`.
+Add `--query 'search terms'` for Google free-text search within the window.
+Recurring events are expanded by Google, cancelled events
 excluded, and results paginated. Overlapping events may start before the window.
 All-day dates remain date-only with exclusive end dates; timed events retain their
 RFC3339 offsets and provider time-zone fields. Combined results are sorted by

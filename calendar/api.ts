@@ -59,15 +59,21 @@ export class CalendarAPI {
     this.store.write(this.selectionPath(name), { version: 1, ids: [] });
     return [];
   }
-  async agenda(name: string, days = 7) {
-    if (!Number.isInteger(days) || days < 1 || days > 31) throw new CalendarError('INVALID_AGENDA_DAYS');
+  async agenda(name: string, days?: number, options: { from?: string; to?: string; query?: string } = {}) {
+    const { from, to, query } = options;
+    if (days !== undefined && (!Number.isSafeInteger(days) || days < 1)) throw new CalendarError('INVALID_AGENDA_DAYS');
+    if (to !== undefined && days !== undefined) throw new CalendarError('INVALID_AGENDA_RANGE');
+    if (query !== undefined && !query.trim()) throw new CalendarError('INVALID_AGENDA_QUERY');
+    const start = from === undefined ? this.now() : boundary(from);
+    const end = to === undefined ? start + (days ?? 7) * 86400000 : boundary(to);
+    if (end <= start || end > 253402300799999) throw new CalendarError('INVALID_AGENDA_RANGE');
+    const timeMin = new Date(start).toISOString();
+    const timeMax = new Date(end).toISOString();
     const ids = this.selected(name);
     if (!ids.length) throw new CalendarError('NO_CALENDARS_SELECTED');
-    const timeMin = new Date(this.now()).toISOString();
-    const timeMax = new Date(Date.parse(timeMin) + days * 86400000).toISOString();
     const events = [];
     for (const id of ids) {
-      const items = await this.pages(name, `calendars/${encodeURIComponent(id)}/events`, { timeMin, timeMax, singleEvents: 'true', orderBy: 'startTime', showDeleted: 'false', maxResults: '2500' });
+      const items = await this.pages(name, `calendars/${encodeURIComponent(id)}/events`, { timeMin, timeMax, ...(query ? { q: query } : {}), singleEvents: 'true', orderBy: 'startTime', showDeleted: 'false', maxResults: '2500' });
       for (const event of items) {
         if (event.status === 'cancelled') continue;
         if (!validId(event.id)) throw new CalendarError('INVALID_CALENDAR_RESPONSE');
@@ -80,6 +86,15 @@ export class CalendarAPI {
     events.sort((a, b) => sortTime(a.start) - sortTime(b.start) || a.calendarId.localeCompare(b.calendarId));
     return { timeMin, timeMax, events };
   }
+}
+function boundary(value: string) {
+  const date = value.slice(0, 10);
+  const instant = Date.parse(value);
+  if (!/^\d{4}-\d{2}-\d{2}(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:Z|[+-]\d{2}:\d{2}))?$/.test(value)
+    || !Number.isFinite(instant) || new Date(date).toISOString().slice(0, 10) !== date) {
+    throw new CalendarError('INVALID_AGENDA_RANGE');
+  }
+  return instant;
 }
 function validId(value: unknown): value is string { return typeof value === 'string' && value.length > 0 && value.length <= 1024 && !/[\x00-\x20\x7f]/.test(value); }
 function text(value: unknown): string | undefined { return typeof value === 'string' ? value : undefined; }

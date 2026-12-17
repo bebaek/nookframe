@@ -72,8 +72,29 @@ test('agenda is bounded, expands recurrences, paginates and preserves all-day/ti
     assert.deepEqual(result.events.map(e => e.id), ['all-day', 'instance']);
     assert.deepEqual(result.events[0].end, { date: '2026-10-03' });
     assert.equal(result.events[1].start.timeZone, 'Asia/Seoul');
-    for (const days of [0, 32, NaN, 1.5]) await assert.rejects(f.api.agenda('personal', days), /INVALID_AGENDA_DAYS/);
+    for (const days of [0, -1, NaN, 1.5]) await assert.rejects(f.api.agenda('personal', days), /INVALID_AGENDA_DAYS/);
     assert.equal(urls.length, 2);
+  } finally { f.clean(); }
+});
+
+test('agenda supports long, historical and offset-aware windows and provider search', async () => {
+  const requests: URL[] = [];
+  const f = fixture(async input => { requests.push(new URL(String(input))); return Response.json({ items: [] }); });
+  try {
+    f.store.write(f.store.path('selections/personal.json'), { version: 1, ids: ['primary'] });
+    const past = await f.api.agenda('personal', 365, { from: '2024-01-01' });
+    assert.equal(past.timeMax, '2024-12-31T00:00:00.000Z');
+    assert.equal(requests[0].searchParams.has('q'), false);
+    await f.api.agenda('personal', undefined, { from: '2027-03-14T00:00:00-06:00', to: '2027-03-15T00:00:00-05:00', query: 'A & B' });
+    const params = requests[1].searchParams;
+    assert.equal(params.get('timeMin'), '2027-03-14T06:00:00.000Z');
+    assert.equal(params.get('timeMax'), '2027-03-15T05:00:00.000Z');
+    assert.equal(params.get('q'), 'A & B');
+    for (const options of [{ from: '2027-02-29' }, { from: '2027-01-01T00:00:00' }, { to: '2020-01-01' }, { query: ' ' }]) {
+      await assert.rejects(f.api.agenda('personal', undefined, options), /INVALID_AGENDA/);
+    }
+    await assert.rejects(f.api.agenda('personal', 1, { to: '2027-01-01' }), /INVALID_AGENDA_RANGE/);
+    assert.equal(requests.length, 2);
   } finally { f.clean(); }
 });
 
@@ -124,7 +145,7 @@ test('insufficient scopes prevent API access; CLI rejects invalid options withou
     const account = f.store.account('personal'); account.scopes = ['openid']; f.store.saveAccount(account);
     await assert.rejects(f.api.calendars('personal'), /CALENDAR_READ_SCOPES_REQUIRED/);
     assert.equal(calls, 0);
-    for (const args of [['agenda', 'personal', '--days', '0'], ['agenda', 'personal', '--days', 'invalid'], ['calendars', 'select', 'personal']]) {
+    for (const args of [['agenda', 'personal', '--days', '0'], ['agenda', 'personal', '--days', 'invalid'], ['agenda', 'personal', '--from'], ['agenda', 'personal', '--query', 'a', '--query', 'b'], ['calendars', 'select', 'personal']]) {
       const result = spawnSync(process.execPath, ['--import', 'tsx', resolve('calendar/cli.ts'), ...args], { env: { ...process.env, GOOGLE_DIR: '', CALENDAR_DIR: f.root }, encoding: 'utf8' });
       assert.equal(result.status, 1); assert.ok(!result.stdout.includes('private-'));
       assert.ok(JSON.parse(result.stdout).error);
