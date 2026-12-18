@@ -473,9 +473,16 @@ mailctl read personal:THREAD_ID
 ```
 
 `search` returns bounded conversation summaries and a `ref` accepted by `read`.
-`read` returns bounded conversation bodies plus attachment metadata. Plain text is
-preferred; HTML-only bodies are inert text, never rendered, and remote resources
-are never loaded. Encrypted mail is not decrypted. Attachments are downloaded as
+`read` returns newest messages first with attachment metadata. Pages contain up to
+20 messages and 20,000 text characters, at most 10,000 per message. Continue with
+`mailctl read ACCOUNT:THREAD_ID --cursor CURSOR` using the returned `nextCursor`
+until null. A split body resumes with the same message ID and a nonzero `offset`.
+Restart from the first page on `INVALID_READ_CURSOR`. Structural MIME limits can
+still cause `truncated: true` without a continuation. Pagination does not bypass
+the 4 MiB limit on raw notmuch output.
+
+Plain text is preferred; HTML-only bodies are converted to text before applying
+page limits, without rendering or loading remote resources. Encrypted mail is not decrypted. Attachments are downloaded as
 part of the original MIME message. To explicitly export one local Gmail attachment:
 
 ```

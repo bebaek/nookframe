@@ -170,6 +170,43 @@ test('mail configuration is pull-only and never embeds OAuth credentials; untrus
   await assert.rejects(privateCommand(process.execPath, ['-e', 'process.stderr.write("private-fixture-refresh-token");process.exit(1)']), error => error instanceof MailError && !String(error).includes('private-fixture'));
 });
 
+test('thread pages prioritize newest nested replies and reject stale cursors', () => {
+  const items = Array.from({ length: 29 }, (_, timestamp) => ({ id: String(timestamp), timestamp, headers: {}, body: [] }));
+  const tree = [items[0], [items.slice(15), items.slice(1, 15)]];
+  const first = projectThread(tree);
+  assert.equal(first.messages.length, 20);
+  assert.ok(first.nextCursor && first.truncated);
+  const last = projectThread(tree, false, first.nextCursor);
+  assert.deepEqual([...first.messages, ...last.messages].map(m => m.id), items.map(m => m.id).reverse());
+  assert.equal(last.nextCursor, null);
+  assert.equal(last.truncated, false);
+  assert.throws(() => projectThread(items.slice(1), false, first.nextCursor!), /INVALID_READ_CURSOR/);
+  assert.throws(() => projectThread(tree, false, '-1'), /INVALID_READ_CURSOR/);
+});
+
+test('thread pages resume long bodies and respect the combined text budget without splitting emoji', () => {
+  const texts = ['x'.repeat(9999) + '🙂end', 'y'.repeat(10000), 'z'.repeat(10000)];
+  const tree = texts.map((content, i) => ({ id: String(i), headers: {}, body: [{ 'content-type': 'text/plain', content }] }));
+  let page = projectThread(tree);
+  assert.equal(page.messages[0].text, 'x'.repeat(9999));
+  const chunks = [...page.messages];
+  for (let i = 0; i < 3 && page.nextCursor; i++) {
+    page = projectThread(tree, false, page.nextCursor);
+    assert.ok(page.messages.map(m => m.text).join('').length <= 20000);
+    chunks.push(...page.messages);
+  }
+  assert.equal(page.nextCursor, null);
+  assert.equal(chunks[1].offset, 9999);
+  assert.equal(chunks.map(m => m.text).join(''), texts.join(''));
+});
+
+test('HTML-only mail drops markup before budgeting and never includes remote attributes or active content', () => {
+  const html = { 'content-type': 'text/html', content: `<head><style>${'css'.repeat(10000)}</style></head><script>bad()</script><div hidden>hidden</div><p>Due &amp; payable</p><a href="https://invalid.test">Friday</a><img src="tracker">` };
+  const result = projectThread([{ id: 'html', headers: {}, body: [html] }, { id: 'both', headers: {}, body: [html, { 'content-type': 'text/plain', content: 'preferred' }] }]);
+  assert.deepEqual(result.messages.map(m => m.text), ['Due & payable\nFriday', 'preferred']);
+  assert.equal(result.truncated, false);
+});
+
 test('OAuth callback needs no browser cookie, strips code from redirect, and returns no credentials', async () => {
   const f = fixture();
   await f.oauth.configure('fixture.apps.googleusercontent.com', 'fixture-client-secret');
