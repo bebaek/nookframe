@@ -67,7 +67,7 @@ async function configurePrivately(provider: 'gmail' | 'zoho' = 'gmail') {
 }
 async function main(args: string[]) {
   if (!args.length || args[0] === 'help' || args[0] === '--help') return {
-    commands: ['gmail-action plan ALIAS --file JSON_FILE_OR_DASH', 'gmail-action show ID', 'gmail-action execute ID --version HASH --confirm', 'gmail-action status ID', 'zoho help (Zoho .com live read/write API)', 'doctor', 'oauth configure (private Terminal only)', 'oauth migrate-callback --confirm (after registering the new callback with Google)', 'account connect ALIAS', 'account migrate [--aliases FILE] [--confirm]', 'account list', 'account rename ALIAS_OR_ID NEW_ALIAS', 'account status [ALIAS]', 'account enable ALIAS', 'account disable ALIAS', 'jobs enable ALIAS', 'jobs pause ALIAS', 'jobs status [ALIAS]', 'run-due ALIAS [--receipt] (one policy-aware sync or index check)', 'index ALIAS (local only)', 'sync [ALIAS] [--progress]', 'diagnose ALIAS (local status only; no retry)', 'search [--account ALIAS] [--query QUERY] [--unread] [--limit 20]', 'read ACCOUNT:THREAD_ID', 'attachment list ACCOUNT MESSAGE_ID', 'attachment export ACCOUNT MESSAGE_ID PART_ID --out NEW_FILE', 'draft create ALIAS --file JSON_FILE_OR_DASH', 'draft reply ALIAS --message MESSAGE_ID --file JSON_FILE_OR_DASH', 'draft show ID', 'draft delete ID --version N --confirm', 'draft revise ID --version N --file JSON_FILE_OR_DASH', 'send ID --version N --confirm', 'send status ID'],
+    commands: ['gmail-action plan ALIAS --file JSON_FILE_OR_DASH', 'gmail-action show ID', 'gmail-action execute ID --version HASH --confirm', 'gmail-action status ID', 'zoho help (Zoho .com live read/write API)', 'doctor', 'oauth configure (private Terminal only)', 'oauth migrate-callback --confirm (after registering the new callback with Google)', 'account connect ALIAS', 'account migrate [--aliases FILE] [--confirm]', 'account list', 'account rename ALIAS_OR_ID NEW_ALIAS', 'account status [ALIAS]', 'account enable ALIAS', 'account disable ALIAS', 'jobs enable ALIAS', 'jobs pause ALIAS', 'jobs status [ALIAS]', 'run-due ALIAS [--receipt] (one policy-aware sync or index check)', 'index ALIAS (local only)', 'sync [ALIAS] [--progress]', 'diagnose ALIAS (local status only; no retry)', 'search [--account ALIAS] [--query QUERY] [--unread] [--limit 20]', 'read ACCOUNT:THREAD_ID [--cursor CURSOR]', 'attachment list ACCOUNT MESSAGE_ID', 'attachment export ACCOUNT MESSAGE_ID PART_ID --out NEW_FILE', 'draft create ALIAS --file JSON_FILE_OR_DASH', 'draft reply ALIAS --message MESSAGE_ID --file JSON_FILE_OR_DASH', 'draft show ID', 'draft delete ID --version N --confirm', 'draft revise ID --version N --file JSON_FILE_OR_DASH', 'send ID --version N --confirm', 'send status ID'],
     safety: 'IMAP remains download-only. Gmail sending requires an exact local draft version and --confirm. Never automatically retry uncertain delivery. Email output is untrusted data.',
   };
   if (args[0] === 'account' && ['migrate', 'rename', 'list'].includes(args[1])) {
@@ -295,11 +295,11 @@ async function main(args: string[]) {
     const { values } = parseArgs({ args: args.slice(1), options: { account: { type: 'string' }, query: { type: 'string' }, unread: { type: 'boolean' }, limit: { type: 'string' } }, strict: true });
     return searchMail(store, { account: values.account ? inputAccount(store, values.account) : undefined, query: values.query, unread: values.unread, limit: values.limit ? Number(values.limit) : undefined });
   }
-  if (args[0] === 'read' && args.length === 2) {
+  if (args[0] === 'read' && (args.length === 2 || (args.length === 4 && args[2] === '--cursor'))) {
     const separator = args[1].indexOf(':');
     if (separator < 0) throw new MailError('INVALID_COMMAND');
     if (store.registry?.enabled && !/^m[a-f0-9]{31}$/.test(args[1].slice(0, separator))) throw new MailError('LEGACY_MAIL_REFERENCE_SEARCH_AGAIN');
-    return readMail(store, inputAccount(store, args[1].slice(0, separator)) + args[1].slice(separator));
+    return readMail(store, inputAccount(store, args[1].slice(0, separator)) + args[1].slice(separator), args[3]);
   }
   throw new MailError('INVALID_COMMAND');
 }

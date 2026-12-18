@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { Parser } from 'htmlparser2';
 import { mkdirSync } from 'node:fs';
 import { MailError, MailStore, alias, type Account, type SyncStatus, type IndexStatus } from './store.js';
 import { prepareConfig, DOWNLOAD_SCOPE } from './config.js';
@@ -205,18 +207,50 @@ export async function searchMail(store: MailStore, options: { account?: string; 
   }
   return { untrustedEmail: true, scope: 'Downloaded IMAP folder archive; remote removals are not mirrored', freshness: accounts.map(a => freshness(store, a.alias)), results: results.sort((a, b) => b.timestamp - a.timestamp).slice(0, limit), errors };
 }
-export function projectThread(tree: unknown, matchedOnly = false) {
+const omitted = new Set(['head', 'style', 'script', 'template', 'noscript', 'iframe', 'svg']);
+const breaks = new Set(['br', 'p', 'div', 'li', 'tr', 'td', 'th', 'hr', 'section', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+function htmlText(source: string) {
+  let skip = 0;
+  const chunks: string[] = [];
+  new Parser({
+    onopentag(name, attrs) {
+      if (skip || omitted.has(name) || Object.hasOwn(attrs, 'hidden')) skip++;
+      else if (breaks.has(name)) chunks.push('\n');
+    },
+    onclosetag(name) {
+      if (skip) skip--;
+      else if (breaks.has(name)) chunks.push('\n');
+    },
+    ontext(text) { if (!skip) chunks.push(text.replace(/\s+/gu, ' ')); },
+  }).end(source);
+  return chunks.join('').split('\n').map(line => line.trim()).filter(Boolean).join('\n');
+}
+
+export function projectThread(tree: unknown, matchedOnly = false, cursor?: string) {
   const messages: Array<Record<string, unknown>> = [];
+  const ordered: Array<{id: string; timestamp?: number; headers: Record<string, string>; body: unknown[]}> = [];
+  // notmuch returns nested replies in thread order, not chronological order.
+  const stack = [tree];
+  while (stack.length) {
+    const value = stack.pop();
+    if (Array.isArray(value)) {
+      for (let i = value.length - 1; i >= 0; i--) stack.push(value[i]);
+    } else if (value && typeof value === 'object' && 'id' in value && typeof value.id === 'string' &&
+      'headers' in value && value.headers && 'body' in value && Array.isArray(value.body) &&
+      (!matchedOnly || ('match' in value && value.match === true))) ordered.push(value as typeof ordered[number]);
+  }
+  ordered.sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0));
+  const version = createHash('sha256').update(JSON.stringify(ordered.map(m => [m.id, m.timestamp]))).digest('hex').slice(0, 16);
+  const match = cursor === undefined ? null : /^([a-f0-9]{16}):(\d{1,8}):(\d{1,8})$/.exec(cursor);
+  let index = Number(match?.[2] ?? 0), offset = Number(match?.[3] ?? 0);
+  if (cursor !== undefined && (match?.[1] !== version || index >= ordered.length)) throw new MailError('INVALID_READ_CURSOR');
   let remaining = 20000, truncated = false;
-  function walk(value: any, depth = 0) {
-    if (depth > 40) { truncated = true; return; }
-    if (Array.isArray(value)) { for (const child of value) walk(child, depth + 1); return; }
-    if (!value || typeof value !== 'object') return;
-    if ((!matchedOnly || value.match === true) && typeof value.id === 'string' && value.headers && Array.isArray(value.body)) {
-      if (messages.length >= 20 || remaining <= 0) { truncated = true; return; }
+  while (index < ordered.length && messages.length < 20 && remaining > 0) {
+      const value = ordered[index];
       const plain: string[] = [], html: string[] = [], attachments: Array<Record<string, unknown>> = [];
       function parts(body: any[], level = 0) {
         if (level > 30) { truncated = true; return; }
+        if (body.length > 200) truncated = true;
         for (const part of body.slice(0, 200)) {
           if (part.filename || part['content-disposition'] === 'attachment') {
             if (attachments.length < 20) attachments.push({ name: short(part.filename, 200), type: short(part['content-type'], 100) });
@@ -228,21 +262,29 @@ export function projectThread(tree: unknown, matchedOnly = false) {
         }
       }
       parts(value.body);
-      const text = (plain.length ? plain : html).join('\n');
-      const budget = Math.min(remaining, 10000);
-      if (text.length > budget) truncated = true;
-      remaining -= Math.min(text.length, budget);
-      messages.push({ id: short(value.id, 1000), from: short(value.headers.From, 500), to: short(value.headers.To, 500), subject: short(value.headers.Subject, 500), date: short(value.headers.Date, 100), format: plain.length ? 'text' : 'html-as-inert-text', text: text.slice(0, budget), attachments });
-    }
+      const usePlain = plain.some(p => p.trim());
+      const text = (usePlain ? plain : html.map(htmlText)).join('\n');
+      if (offset && offset >= text.length) throw new MailError('INVALID_READ_CURSOR');
+      let end = Math.min(text.length, offset + Math.min(remaining, 10000));
+      if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end--;
+      if (end === offset && text.length) break;
+      messages.push({ id: short(value.id, 1000), from: short(value.headers.From, 500), to: short(value.headers.To, 500), subject: short(value.headers.Subject, 500), date: short(value.headers.Date, 100), format: usePlain ? 'text' : 'html-to-text', text: text.slice(offset, end), offset, attachments });
+      remaining -= end - offset;
+      if (end < text.length) { offset = end; break; }
+      index++;
+      offset = 0;
   }
-  walk(tree);
-  return { messages, truncated };
+  const nextCursor = index < ordered.length ? `${version}:${index}:${offset}` : null;
+  return { messages, truncated: truncated || nextCursor !== null, nextCursor };
 }
-export async function readMail(store: MailStore, ref: string) {
+export async function readMail(store: MailStore, ref: string, cursor?: string) {
   const match = /^([a-z][a-z0-9-]{0,31}):([a-f0-9]{16,64})$/.exec(ref);
   if (!match) throw new MailError('INVALID_MAIL_REFERENCE');
   const account = store.account(match[1]);
   const raw = await privateCommand('/usr/bin/notmuch', [...indexArgs(store, account), 'show', '--format=json', '--body=true', '--include-html', '--decrypt=false', '--entire-thread=true', '--', `thread:${match[2]}`]);
-  try { return { untrustedEmail: true, account: store.accountLabel(account.alias), freshness: freshness(store, account.alias), ref, ...projectThread(JSON.parse(raw)) }; }
-  catch { throw new MailError('MESSAGE_UNAVAILABLE_OR_TOO_LARGE'); }
+  try { return { untrustedEmail: true, account: store.accountLabel(account.alias), freshness: freshness(store, account.alias), ref, ...projectThread(JSON.parse(raw), false, cursor) }; }
+  catch (error) {
+    if (error instanceof MailError) throw error;
+    throw new MailError('MESSAGE_UNAVAILABLE_OR_TOO_LARGE');
+  }
 }
