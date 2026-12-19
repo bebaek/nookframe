@@ -149,16 +149,16 @@ I=\frac{V_{\mathrm{ref}}}{R}
     await page.getByRole('button', { name: 'Hide tool calls' }).click();
     assert.equal(await page.locator('.tool-card').count(), 0);
     assert.ok(Math.abs(await position() - before) < 2);
-    await page.getByText('edit · running').waitFor();
+    assert.equal(await page.getByText('edit · running').count(), 0);
     event({ type: 'tool_execution_end', toolCallId: 'progress', toolName: 'edit', isError: true, result: { content: [{ type: 'text', text: 'Edit failed' }] } });
-    await page.getByText('edit · failed: Edit failed').waitFor();
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.reload();
-    await page.getByText('edit · failed: Edit failed').waitFor();
+    await page.getByText('Ready', { exact: true }).waitFor();
+    assert.equal(await page.getByText(/Edit failed/).count(), 0);
     assert.equal(await page.locator('.tool-card').count(), 0);
     await page.getByRole('button', { name: 'Show tool calls' }).click();
     await page.locator('.tool-card.tool-succeeded').waitFor();
-    await page.getByText('Ready', { exact: true }).waitFor();
+    await page.locator('.tool-card.tool-failed').waitFor();
     await page.waitForFunction(() => { const img = document.querySelector('.markdown img') as HTMLImageElement; return img?.complete && img.naturalWidth > 0; });
     await input.fill('look at these');
     for (const kind of ['paste', 'drop']) {
@@ -269,7 +269,7 @@ I=\frac{V_{\mathrm{ref}}}{R}
     await mobile.getByRole('button', { name: 'Thread & model' }).click();
     await mobile.getByRole('button', { name: 'Hide tool calls' }).click();
     assert.equal(await mobile.locator('.tool-card').count(), 0);
-    await mobile.getByText('edit · failed: Edit failed').waitFor();
+    assert.equal(await mobile.getByText(/Edit failed/).count(), 0);
     assert.equal(await mobile.getByRole('button', { name: 'Camera', exact: true }).isVisible(), false);
     await mobile.getByRole('button', { name: 'Message options', exact: true }).click();
     assert.equal(await mobile.getByRole('button', { name: 'Camera', exact: true }).isVisible(), true);
