@@ -87,8 +87,8 @@ make install-native-tools
 
 This uses `apt-get` or `dnf` and invokes `sudo` if needed. It installs `tmux`
 (for persistent Terminal panes across browser reconnects), `jq`, `rg`
-(`ripgrep`), `curl`, and `flock` (`util-linux`). The restart helper needs both
-`curl` and `flock`. On Debian and Ubuntu, it also installs `python-is-python3`
+(`ripgrep`), `curl`, `flock` (`util-linux`), and Beautiful Soup 4 for Python 3
+(`import bs4`). The restart helper needs both `curl` and `flock`. On Debian and Ubuntu, it also installs `python-is-python3`
 so `python` runs Python 3. On other systems, install these tools using your package
 manager. This does not install Node.js or Pi, upgrade the system, or modify
 services. Neither native install target runs it automatically.

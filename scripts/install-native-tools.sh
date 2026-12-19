@@ -10,12 +10,12 @@ case "$#:${1:-}" in
 esac
 
 if [[ "$OSTYPE" == linux* ]] && command -v apt-get >/dev/null; then
-  install=(apt-get install tmux jq ripgrep curl util-linux python-is-python3)
+  install=(apt-get install tmux jq ripgrep curl util-linux python-is-python3 python3-bs4)
 elif [[ "$OSTYPE" == linux* ]] && command -v dnf >/dev/null; then
   # Accept Fedora's curl-minimal and util-linux-core providers too.
-  install=(dnf install tmux jq ripgrep /usr/bin/curl /usr/bin/flock)
+  install=(dnf install tmux jq ripgrep /usr/bin/curl /usr/bin/flock python3-beautifulsoup4)
 else
-  echo 'No supported host package manager (apt-get or dnf). Install tmux, jq, ripgrep, curl, and flock manually.' >&2
+  echo 'No supported host package manager (apt-get or dnf). Install tmux, jq, ripgrep, curl, flock, and Beautiful Soup 4 for Python 3 manually.' >&2
   exit 1
 fi
 

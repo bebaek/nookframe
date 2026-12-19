@@ -14,8 +14,8 @@ test('native tools preview and install use the detected package manager', { skip
     env: { PATH: bin, CALLS: log }, encoding: 'utf8', timeout: 5000,
   });
   try {
-    const apt = 'apt-get install tmux jq ripgrep curl util-linux python-is-python3';
-    const dnf = 'dnf install tmux jq ripgrep /usr/bin/curl /usr/bin/flock';
+    const apt = 'apt-get install tmux jq ripgrep curl util-linux python-is-python3 python3-bs4';
+    const dnf = 'dnf install tmux jq ripgrep /usr/bin/curl /usr/bin/flock python3-beautifulsoup4';
     const prefix = process.getuid?.() === 0 ? '' : 'sudo ';
     stub('sudo', 'echo "sudo $*" >> "$CALLS"; exec "$@"');
     stub('apt-get', 'echo "apt-get $*" >> "$CALLS"');
@@ -35,7 +35,7 @@ test('native tools preview and install use the detected package manager', { skip
     unlinkSync(join(bin, 'dnf'));
     const unsupported = run();
     assert.equal(unsupported.status, 1);
-    assert.match(unsupported.stderr, /Install tmux, jq, ripgrep, curl, and flock manually/);
+    assert.match(unsupported.stderr, /Install tmux, jq, ripgrep, curl, flock, and Beautiful Soup 4 for Python 3 manually/);
   } finally {
     rmSync(bin, { recursive: true, force: true });
   }
