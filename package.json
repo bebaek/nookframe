@@ -18,11 +18,7 @@
     "test:container": "node scripts/run-tests.mjs --container test/container.smoke.ts",
     "ops": "tsx server/operations-cli.ts",
     "image": "tsx server/image-cli.ts",
-    "mail": "tsx mail/cli.ts",
-    "calendar": "tsx calendar/cli.ts",
-    "google": "tsx google/cli.ts",
-    "jobs": "tsx server/jobs/cli.ts jobs",
-    "test:mail-container": "node scripts/run-tests.mjs --container test/mail.container.smoke.ts"
+    "jobs": "tsx server/jobs/cli.ts jobs"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.9.1",
@@ -30,10 +26,8 @@
     "@xterm/addon-search": "0.16.0",
     "@xterm/xterm": "6.0.0",
     "heic-decode": "2.1.0",
-    "htmlparser2": "12.0.0",
     "mdast-util-from-markdown": "2.1.0",
     "node-pty": "1.1.0",
-    "pino": "10.4.0",
     "proper-lockfile": "4.1.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",

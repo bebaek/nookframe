@@ -64,12 +64,12 @@ exit status, forwards interruption signals, and cleans up after completion,
 failure or handled interruption (SIGKILL cannot be cleaned up).
 
 This prevents accidental live-state access such as a fixture CLI inheriting
-`GOOGLE_DIR=/data/google`. It is **not a sandbox**: test code can still explicitly
+`STATE_DIR=/data/state`. It is **not a sandbox**: test code can still explicitly
 open `/data` or use network access. Avoid direct `tsx --test` / `node --test`
 invocations in a live pod because those bypass the launcher. For a focused test:
 
 ```bash
-node scripts/run-tests.mjs test/mail.test.ts
+node scripts/run-tests.mjs test/http.test.ts
 ```
 
 Browser binaries use the existing Playwright cache or configured system Chromium,

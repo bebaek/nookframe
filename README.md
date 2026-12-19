@@ -5,8 +5,6 @@ own licenses.
 
 A single-user, persistent personal workspace with mobile web chat and a private terminal tab. One Node server owns
 a lazily started `pi --mode rpc` subprocess per open chat thread (up to four). Closing a browser does not stop a task.
-Includes an optional Gmail/IMAP CLI with local drafts, explicit sending, and a
-chat-discoverable mail skill.
 
 The agent engine is Pi; its package, CLI, and `PI_*` settings retain their names.
 Browser cookies and local Podman examples retain legacy `pi-workspace` names for
@@ -551,68 +549,17 @@ concurrent commands/agents can edit the same files or refresh credentials.
 Credential changes may need a manual server restart to refresh the RPC model
 catalog. Terminal pi model selection does not update the web's saved selection.
 
-## Mail architecture and direction
+## External tools
 
-Nookframe is a general-purpose virtual desktop, not an email application. Chat
-stays neutral to specific capabilities: email workflows belong to the `mailctl`
-CLI, with the mail skill teaching the agent how to use it. Nookframe is one host
-for that CLI, not its required frontend. Keep mail operations, persistence, and
-structured output in `mailctl`, usable by humans, other agents, and a possible
-future standalone app. Do not add email-specific review cards or Send buttons
-to chat. Any future UI-level action approvals should be capability-neutral.
+Install optional CLIs on the agent's `PATH` and their skills in the active Pi
+agent directory under `skills/`. Supply absolute state paths in the service
+environment; scheduled command jobs require explicit `inheritEnv` entries.
+Container deployments need tools inside the container, not just on the host.
 
-The sending workflow is to prepare a persistent draft, inspect/revise it,
-obtain explicit user approval in the conversation, and send that exact draft
-version. Sending needs persistent outcome tracking and duplicate-send protection;
-uncertain delivery must not trigger automatic retries. Conversational approval
-is a workflow convention, not a security boundary against the shared shell.
-Local versioned drafts and explicit Gmail API sending are implemented in `mailctl`.
-See [mail sending and its limits](mail/README.md#explicit-gmail-sending).
-
-## Calendar direction
-
-Calendar is planned as an independent capability with both chat access and a
-standalone agenda UI. The first target is read-only Google Calendar aggregation
-across accounts. [calendarctl](calendar/README.md) provides private Google OAuth
-connection, calendar discovery and explicit selection, a live read-only agenda,
-and a chat skill. Opt-in single-event creation, editing, and deletion on owned
-calendars require additional consent, per-calendar write enablement, and a
-confirmed preview. Yearly series can be created, but series and instance edits/deletions and attendees are excluded. Background
-sync, caching, and UI are not yet implemented. See the [calendar MVP design](docs/calendar-mvp.md) for boundaries
-and delivery steps. Mail and Calendar can optionally use
-[shared Google connections](google/README.md): one client setup, incremental
-consent, and one credential set per account. Existing mail installations require
-an explicit offline migration before enabling `GOOGLE_DIR`.
-
-## Mail integration
-
-The image includes `mailctl`, mbsync, notmuch, and a Gmail XOAUTH2 helper. A bundled
-pi skill guides account connection through chat: a Google authorization link goes
-to the user; the callback exchanges/stores credentials without exposing them in
-chat. Enter the one-time Google web OAuth client configuration privately with
-`mailctl oauth configure` in Terminal. Nothing connects or syncs by default.
-
-To automate Gmail sync, configure a [scheduled command job](docs/command-jobs.md)
-for `mailctl run-due ALIAS`. Mail retry and indexing policy stays in `mailctl`.
-`mailctl index ALIAS` makes existing downloads searchable without contacting Google.
-Search and read commands return bounded, explicitly untrusted email data with
-freshness and partial-index markers. IMAP never sends remote flag updates,
-remote deletes, or expunge. Sending is a separate explicit `mailctl send` operation.
-Gmail mark-read/trash use immutable, version-approved `mailctl gmail-action` plans
-with live preflight and read-back verification (no permanent-delete endpoint).
-Gmail's OAuth scope is nevertheless broad, and the
-shared agent filesystem is not a credential sandbox.
-
-See [mail setup, Google consent requirements, limits, and trust model](mail/README.md).
-The first account has completed real Google consent and begun IMAP downloading.
-Its initial chat-driven sync timed out; use `mailctl sync ALIAS` in private Terminal
-for future large first downloads, not raw mbsync. Terminal avoids the chat timeout
-but not the wrapper's 15-minute download/5-minute indexing limits.
-See the [known gaps and acceptance checklist](mail/README.md#known-gaps-and-acceptance-checklist)
-for remaining liveness reconciliation, cancellation/progress work, and real-mail validation.
-Mail content, credentials, and indexes persist in `/data/mail`; include that
-location in your private backups. Review storage/staging capacity before
-downloading a large Inbox.
+Mail, calendars, contacts and their OAuth endpoints require a separate `pimctl`
+installation. Before upgrading, pause affected jobs, preserve their data directories,
+install the commands and skills, and route OAuth callbacks **and results** to
+`pimctl serve`. Update job executable and token-helper paths before resuming.
 
 ## Rootless Podman
 
@@ -740,7 +687,6 @@ namespace. Don't use `chmod 777` as a workaround.
 | `NOOKFRAME_PI_EXTENSIONS` | Optional JSON array of explicitly loaded Pi extensions; defaults to `[]` |
 | `NOOKFRAME_PROMPT_EXAMPLES` | Optional JSON array of new-thread prompt examples; defaults to the hello.txt example; `[]` hides examples |
 | `STATE_DIR` | `.local/state`; `/data/state` in image |
-| `MAIL_DIR` | Sibling `mail` directory beside `STATE_DIR`; `/data/mail` in image |
 | `AGENT_PROVIDER`, `AGENT_MODEL` | Optional paired override: provider plus exact model ID; locks the web selector |
 
 New-thread examples are operator-authored plain text, not automatic skill discovery.
@@ -833,7 +779,6 @@ Pi sessions launched in the terminal.
   `$STATE_DIR/model.json` fallback), then restart.
 - Extension discovery is disabled; deployments can explicitly opt in with
   `NOOKFRAME_PI_EXTENSIONS`. Project-local trust-gated resources are ignored.
-  The bundled mail skill is explicitly loaded despite those restrictions.
   In web chat, slash commands, extension dialogs, uploads, in-session branching,
   steering/follow-up controls, and file browsing are intentionally deferred.
   Interactive terminal pi is independent and uses its normal CLI behavior.
@@ -861,14 +806,14 @@ under this deliberately single-user trust model.
 workflow dispatch. By default only the Node 24 type checks, application build,
 and tests run. To build the optional `linux/amd64` container image, select
 **Run workflow** and enable `build_image`. After the quality checks pass, CI
-builds from `Containerfile` and runs both offline container smoke tests. Actions are
+builds from `Containerfile` and runs the offline container smoke test. Actions are
 commit-pinned, all checkouts disable persisted credentials, and PR builds have
 read-only repository permissions with no package access. PR runs never log in
 to GHCR or publish images.
 
 Only manual image builds on `main` publish the tested image, without rebuilding, to
 `ghcr.io/bebaek/nookframe:<full-commit-sha>`. A separate clean runner pulls its
-registry digest and repeats both smoke tests with read-only package access.
+registry digest and repeats the smoke test with read-only package access.
 A separate promotion job checks the current remote `main` SHA immediately before
 updating the `main` tag; rerunning an older commit skips promotion.
 The workflow summary includes the deployment-ready reference:
@@ -904,7 +849,7 @@ upgrades. These settings do not remove previously uploaded logs or artifacts.
 
 For Docker-based local smoke tests, set `CONTAINER_RUNTIME=docker` alongside
 `TEST_IMAGE`; the default remains Podman. Install Playwright Chromium first.
-Both tests use disposable fixtures rather than production mail/model credentials.
+Smoke tests use disposable fixtures rather than production credentials.
 
 This workflow **does not deploy**. Deployment is a separate operator action using
 the verified image digest. Private packages require registry pull credentials;
@@ -924,7 +869,6 @@ npm run test:browser
 npm audit
 # Build the image first, then test it with disposable scratch mounts and no credentials:
 TEST_IMAGE=localhost/nookframe:dev BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome npm run test:container
-TEST_IMAGE=localhost/nookframe:dev npm run test:mail-container
 ```
 
 Unit/integration tests cover token/origin validation, reconnects during an active
@@ -951,9 +895,3 @@ Browser-auth tests cover cookie flags, no JavaScript/localStorage credential acc
 page reload and server replacement without another login, cross-tab sign-out,
 persisted revocation, expiry, access-token rotation, CSRF rejection, and failed
 session-store writes.
-Mail tests cover state/PKCE, callback privacy, credential permissions, masked TTY
-entry, refresh and revoked grants, scope checks, account identity, safe status,
-locks, and bounded untrusted message projection. The offline mail-container test
-runs real TLS/XOAUTH2 mbsync against a disposable IMAP server, rejects write commands,
-checks BODY.PEEK, and verifies real notmuch searches/read output with duplicate
-messages and independent unread state across two accounts. No Gmail access occurs.

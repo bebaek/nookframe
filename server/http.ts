@@ -10,15 +10,10 @@ import { Workspaces, ThreadOwnedError, type WorkspaceLease } from './workspaces.
 import type { TerminalSession } from './terminal.js';
 import type { ServerMessage } from '../shared/protocol.js';
 import { BrowserSessions, SESSION_SECONDS } from './browser-sessions.js';
-import type { MailOAuth } from '../mail/oauth.js';
-import type { ZohoMail } from '../mail/zoho.js';
-import { MailError } from '../mail/store.js';
 import type { CommandRun, CommandStore } from './jobs/command-store.js';
 import { commandTarget } from './jobs/command-runner.js';
 import { agentRunsPath, type externalRuns } from './jobs/external-http.js';
 import { commandHttp, commandJobsPath } from './jobs/command-http.js';
-import { CALLBACK_PATH, CONTACTS_STATE_PREFIX, type CalendarOAuth } from '../calendar/oauth.js';
-import { CalendarError } from '../calendar/store.js';
 
 import { allowedBrowserOrigins } from './origins.js';
 import { PhotoStore, photoId, validPhotoId, MAX_PHOTO_BYTES, type PhotoContent } from './photos.js';
@@ -34,7 +29,7 @@ import type { ModelOperations } from './model-operations.js';
 import { acceptsLocalRequest, validateLocalAccess } from './local-access.js';
 import type { OpenAIQuota } from '../shared/openai-quota.js';
 
-export function createApp(workspace: Workspace | Workspaces, config: { externalRuns?: ReturnType<typeof externalRuns>; restartProbe?: () => { pid: number; status: 'idle' | 'busy' | 'unconfirmed' } | undefined; modelOperations?: ModelOperations; operations?: OperationsReader; openAIQuota?: () => Promise<OpenAIQuota>; presence?: PresenceStore; promptExamples?: string[]; localAccess?: boolean; token: string; origin: string; allowedOrigins?: string[]; webDir: string; terminal?: TerminalSession; stateDir?: string; mail?: MailOAuth; commandStore?: CommandStore; zoho?: ZohoMail; calendar?: CalendarOAuth; contacts?: CalendarOAuth }) {
+export function createApp(workspace: Workspace | Workspaces, config: { externalRuns?: ReturnType<typeof externalRuns>; restartProbe?: () => { pid: number; status: 'idle' | 'busy' | 'unconfirmed' } | undefined; modelOperations?: ModelOperations; operations?: OperationsReader; openAIQuota?: () => Promise<OpenAIQuota>; presence?: PresenceStore; promptExamples?: string[]; localAccess?: boolean; token: string; origin: string; allowedOrigins?: string[]; webDir: string; terminal?: TerminalSession; stateDir?: string; commandStore?: CommandStore }) {
   if (config.token.length < 32) throw new Error('Access token must be at least 32 characters');
   const pool = workspace instanceof Workspaces ? workspace : undefined;
   pool?.takeovers.configureOrigin(config.origin);
@@ -76,60 +71,6 @@ export function createApp(workspace: Workspace | Workspaces, config: { externalR
     if (req.url === agentRunsPath || req.url?.startsWith(`${agentRunsPath}/`)) {
       if (!config.externalRuns) { res.writeHead(404).end(); return; }
       await config.externalRuns(req, res); return;
-    }
-    if ((config.calendar || config.contacts) && req.method === 'GET' && (req.url === CALLBACK_PATH || req.url?.startsWith(CALLBACK_PATH + '?'))) {
-      // Cross-site OAuth return: single-use state + PKCE, not the Strict cookie.
-      // Never log this URL or provider errors.
-      let status = 'connected', capability: 'calendar' | 'contacts' = 'calendar';
-      try {
-        if (req.url.length > 8192) throw new CalendarError('INVALID_OR_EXPIRED_AUTHORIZATION');
-        const url = new URL(req.url, origin);
-        if (url.searchParams.get('state')?.startsWith(CONTACTS_STATE_PREFIX)) capability = 'contacts';
-        const oauth = config[capability];
-        if (!oauth) throw new CalendarError('INVALID_OR_EXPIRED_AUTHORIZATION');
-        await oauth.callback(url);
-      } catch (error) { status = error instanceof CalendarError ? error.code : 'AUTHORIZATION_FAILED'; }
-      res.writeHead(303, { Location: `/${capability}/oauth/result?status=${encodeURIComponent(status)}` }).end(); return;
-    }
-    const capability = req.url?.startsWith('/contacts/oauth/result?') ? 'contacts' : 'calendar';
-    if (config[capability] && req.method === 'GET' && req.url?.startsWith(`/${capability}/oauth/result?`)) {
-      const status = new URL(req.url, origin).searchParams.get('status');
-      const known = new Set(['INVALID_OR_EXPIRED_AUTHORIZATION', 'AUTHORIZATION_DENIED', 'OAUTH_CLIENT_CHANGED_RETRY', 'OAUTH_CALLBACK_CHANGED_RECONFIGURE', 'OAUTH_CLIENT_NOT_CONFIGURED', 'OAUTH_REQUEST_FAILED', 'INVALID_TOKEN_RESPONSE', 'CALENDAR_READ_SCOPES_REQUIRED', 'CONTACTS_READ_SCOPE_REQUIRED', 'CONTACTS_WRITE_SCOPE_REQUIRED', 'VERIFIED_IDENTITY_REQUIRED', 'WRONG_ACCOUNT_FOR_ALIAS', 'ACCOUNT_ALREADY_CONNECTED', 'REFRESH_TOKEN_REQUIRED_REAUTHORIZE', 'CALENDAR_BUSY', 'RECONNECT_ACCOUNT']);
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.end(status === 'connected' ? `${capability === 'calendar' ? 'Calendar' : 'Contacts'} authorization stored. Run ${capability}ctl account status to check. No ${capability} data has been fetched or changed.` : `${capability === 'calendar' ? 'Calendar' : 'Contacts'} authorization not completed (${known.has(status ?? '') ? status : 'AUTHORIZATION_FAILED'}). Request a fresh authorization link. Do not paste callback URLs or codes into chat.`); return;
-    }
-    if (config.zoho && req.method === 'GET' && (req.url === '/mail/zoho/oauth/callback' || req.url?.startsWith('/mail/zoho/oauth/callback?'))) {
-      // Cross-site OAuth callback: single-use state and confidential server client.
-      // Do not log callback URLs, codes, provider errors, or tokens.
-      let connected = false;
-      try {
-        if (req.url.length > 8192) throw new MailError('INVALID_OR_EXPIRED_AUTHORIZATION');
-        await config.zoho.callback(new URL(req.url, origin)); connected = true;
-      } catch { /* Only a fixed, non-sensitive outcome reaches the browser. */ }
-      res.writeHead(303, { Location: `/mail/zoho/oauth/result?status=${connected ? 'connected' : 'failed'}` }).end(); return;
-    }
-    if (config.zoho && req.method === 'GET' && req.url?.startsWith('/mail/zoho/oauth/result?')) {
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.end(new URL(req.url, origin).searchParams.get('status') === 'connected'
-        ? 'Zoho connected. Return to chat to check mailctl zoho status. No messages have been fetched, sent, or changed.'
-        : 'Zoho authorization failed. Check the .com region, primary mailbox address, client configuration and scopes, then request a fresh link. Never paste callback URLs or codes into chat.'); return;
-    }
-    if (config.mail && req.method === 'GET' && (req.url === '/mail/oauth/callback' || req.url?.startsWith('/mail/oauth/callback?'))) {
-      // OAuth returns via a cross-site navigation, so SameSite=Strict login cookies
-      // are intentionally not required here. Single-use state + PKCE authenticate
-      // the exchange. Never log this request URL: it contains an authorization code.
-      let status = 'connected';
-      try {
-        if (req.url.length > 8192) throw new MailError('INVALID_OR_EXPIRED_AUTHORIZATION');
-        await config.mail.callback(new URL(req.url, origin));
-      } catch (error) { status = error instanceof MailError ? error.code : 'AUTHORIZATION_FAILED'; }
-      res.writeHead(303, { Location: `/mail/oauth/result?status=${encodeURIComponent(status)}` }).end(); return;
-    }
-    if (config.mail && req.method === 'GET' && req.url?.startsWith('/mail/oauth/result?')) {
-      const status = new URL(req.url, origin).searchParams.get('status');
-      const known = new Set(['connected', 'INVALID_OR_EXPIRED_AUTHORIZATION', 'AUTHORIZATION_DENIED', 'OAUTH_CLIENT_CHANGED_RETRY', 'OAUTH_CALLBACK_CHANGED_RECONFIGURE', 'OAUTH_CLIENT_NOT_CONFIGURED', 'OAUTH_REQUEST_FAILED', 'INVALID_TOKEN_RESPONSE', 'GMAIL_IMAP_SCOPE_REQUIRED', 'VERIFIED_EMAIL_REQUIRED', 'WRONG_ACCOUNT_FOR_ALIAS', 'ACCOUNT_ALREADY_CONNECTED', 'REFRESH_TOKEN_REQUIRED_REAUTHORIZE', 'MAIL_BUSY', 'RECONNECT_ACCOUNT']);
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.end(status === 'connected' ? 'Account connected. Return to chat and ask pi to check mail account status. No sync or mailbox changes have been started.' : `Authorization not completed (${known.has(status ?? '') ? status : 'AUTHORIZATION_FAILED'}). Return to chat to check setup and request a fresh authorization link. Do not paste callback URLs or codes into chat.`); return;
     }
     if (req.url === '/auth/session' && req.method === 'GET') {
       res.setHeader('Content-Type', 'application/json');

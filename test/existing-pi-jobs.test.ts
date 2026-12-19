@@ -67,7 +67,7 @@ for (const external of [false, true, 'self']) test(`native job external=${extern
           const tools = requests[0].tools.map((x: any) => x.function.name).sort();
           if (external === 'self') {
             assert.ok(tools.includes('rename_thread'));
-            assert.ok(tools.includes('bash')); assert.ok(JSON.stringify(requests[0]).includes('skills/mail/SKILL.md'));
+            assert.ok(tools.includes('bash')); assert.ok(JSON.stringify(requests[0]).includes('skills/jobs/SKILL.md'));
           } else assert.deepEqual(tools, ['find', 'grep', 'ls', 'read']);
           assert.match(await readFile(file, 'utf8'), /job OK/);
           if (external === true) {

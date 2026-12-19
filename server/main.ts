@@ -18,10 +18,6 @@ import { resolveModelSelection } from './models.js';
 import { ModelOperations, newThreadModel, selectThreadModel } from './model-operations.js';
 import { TerminalSession, terminalSocketPath } from './terminal.js';
 import { ThreadStore } from './threads.js';
-import { mailRuntime } from '../mail/runtime.js';
-import { ZohoMail } from '../mail/zoho.js';
-import { contactsRuntime } from '../contacts/runtime.js';
-import { calendarRuntime } from '../calendar/runtime.js';
 import { allowedBrowserOrigins } from './origins.js';
 import { piExtensionArgs } from './pi-extensions.js';
 import { parsePromptExamples } from './prompt-examples.js';
@@ -46,8 +42,6 @@ const stateDir = resolve(process.env.STATE_DIR ?? join(root, '.local/state'));
 const port = Number(process.env.PORT ?? 3000);
 const publicOrigin = process.env.PUBLIC_ORIGIN ?? `http://localhost:${port}`;
 const allowedOrigins = [...allowedBrowserOrigins(publicOrigin, process.env.ALLOWED_ORIGINS?.split(','))];
-const { store: mailStore, oauth: mailOAuth } = mailRuntime();
-const calendar = calendarRuntime();
 const localAccess = process.env.NOOKFRAME_LOCAL_ACCESS === '1';
 const host = process.env.HOST ?? '127.0.0.1';
 if (localAccess) validateLocalAccess(host, publicOrigin, allowedOrigins);
@@ -80,10 +74,10 @@ const workspace = new Workspaces(threads, threads.id(initialThread), (file, thre
   const selection = existingPi ? { source: 'pi' as const } : selectThreadModel(stateDir, threadStateDir, agentDir, process.env, newlyCreated);
   const client = new ConfirmedRpcClient({
     cliPath: background && (restricted || !existingPi) ? fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './jobs/pi-worker.ts' : './jobs/pi-worker.js', import.meta.url)) : cliPath, cwd: threads.workingDirectory(file),
-    env: { ...(existingPi && !restricted ? { NOOKFRAME_PI_EXECUTABLE: existingPi.executable, ...(chatAccess ? { NOOKFRAME_PI_GUARD_PARENT: String(process.pid) } : {}) } : {}), NOOKFRAME_TMUX_SOCKET: terminalSocketPath(stateDir), NOOKFRAME_PRESENCE_DIR: restricted ? '' : presenceDir, NOOKFRAME_PRESENCE_THREAD_ID: threads.id(file), NOOKFRAME_JOBS_DIR: jobStore.directory, NOOKFRAME_IMAGE_STATE_DIR: stateDir, NOOKFRAME_IMAGE_THREAD_ID: threads.id(file), PI_CODING_AGENT_DIR: agentDir, PI_TELEMETRY: '0', MAIL_DIR: mailStore.root, CALENDAR_DIR: calendar.store.root, GOOGLE_DIR: calendar.store.google?.root ?? '', PUBLIC_ORIGIN: publicOrigin },
+    env: { ...(existingPi && !restricted ? { NOOKFRAME_PI_EXECUTABLE: existingPi.executable, ...(chatAccess ? { NOOKFRAME_PI_GUARD_PARENT: String(process.pid) } : {}) } : {}), NOOKFRAME_TMUX_SOCKET: terminalSocketPath(stateDir), NOOKFRAME_PRESENCE_DIR: restricted ? '' : presenceDir, NOOKFRAME_PRESENCE_THREAD_ID: threads.id(file), NOOKFRAME_JOBS_DIR: jobStore.directory, NOOKFRAME_IMAGE_STATE_DIR: stateDir, NOOKFRAME_IMAGE_THREAD_ID: threads.id(file), PI_CODING_AGENT_DIR: agentDir, PI_TELEMETRY: '0', PUBLIC_ORIGIN: publicOrigin },
     provider: selection.model?.provider,
     model: selection.model?.id,
-    args: ['--session', file, '--session-dir', threads.sessionDirectory(file), ...(restricted ? backgroundArgs : [...extensionArgs, ...(existingPi ? [] : ['--no-approve']), '--skill', join(root, 'skills/mail/SKILL.md'), '--skill', join(root, 'skills/calendar/SKILL.md'), '--skill', join(root, 'skills/images/SKILL.md'), '--skill', join(root, 'skills/files/SKILL.md'), '--skill', join(root, 'skills/jobs/SKILL.md'), ...((process.platform === 'linux' && process.env.NOOKFRAME_NATIVE_SERVICE === '1' || process.platform === 'linux' && existingPi) ? ['--skill', join(root, 'skills/systemd-timer/SKILL.md')] : []), '--skill', join(root, 'skills/operations/SKILL.md')])],
+    args: ['--session', file, '--session-dir', threads.sessionDirectory(file), ...(restricted ? backgroundArgs : [...extensionArgs, ...(existingPi ? [] : ['--no-approve']), '--skill', join(root, 'skills/images/SKILL.md'), '--skill', join(root, 'skills/files/SKILL.md'), '--skill', join(root, 'skills/jobs/SKILL.md'), ...((process.platform === 'linux' && process.env.NOOKFRAME_NATIVE_SERVICE === '1' || process.platform === 'linux' && existingPi) ? ['--skill', join(root, 'skills/systemd-timer/SKILL.md')] : []), '--skill', join(root, 'skills/operations/SKILL.md')])],
   });
   const controller = new Workspace(client, threadStateDir, selection, threads, true, background ? undefined : async context => {
     const disposition = await client.prompt(`/${clientContextCommand} ${JSON.stringify(context ?? null)}`);
@@ -118,11 +112,10 @@ const app = createApp(workspace, {
     config: () => ({ model: { ...explainModel(existingPi ? { source: 'pi' } : resolveModelSelection(stateDir, agentDir, process.env)), scope: 'legacy-thread-fallback' }, newThreads: modelOperations.defaults() }),
     sessions: () => workspace.operationSessions(),
   },
-  mail: mailOAuth, zoho: new ZohoMail(join(mailStore.root, 'zoho'), publicOrigin), calendar: calendar.oauth, contacts: contactsRuntime(),
   webDir: resolve(root, 'dist/web'), stateDir,
   terminal: new TerminalSession(workspaceDir, {
     ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
-    NOOKFRAME_JOBS_DIR: jobStore.directory, NOOKFRAME_IMAGE_STATE_DIR: stateDir, NOOKFRAME_IMAGE_THREAD_ID: '', PI_CODING_AGENT_DIR: agentDir, MAIL_DIR: mailStore.root, CALENDAR_DIR: calendar.store.root, GOOGLE_DIR: calendar.store.google?.root ?? '', PUBLIC_ORIGIN: publicOrigin,
+    NOOKFRAME_JOBS_DIR: jobStore.directory, NOOKFRAME_IMAGE_STATE_DIR: stateDir, NOOKFRAME_IMAGE_THREAD_ID: '', PI_CODING_AGENT_DIR: agentDir, PUBLIC_ORIGIN: publicOrigin,
     PATH: `${join(root, 'node_modules/.bin')}:${process.env.PATH ?? '/usr/bin:/bin'}`,
   }, stateDir),
 });

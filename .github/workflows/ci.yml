@@ -82,7 +82,6 @@ jobs:
           cache-from: type=gha,scope=nookframe
           cache-to: type=gha,mode=max,scope=nookframe
       - run: npm run test:container
-      - run: npm run test:mail-container
       - name: Export tested image for publishing
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: docker save "$TEST_IMAGE" --output "${RUNNER_TEMP}/nookframe-image.tar"
@@ -172,7 +171,6 @@ jobs:
       - name: Pull exact published digest
         run: docker pull "$TEST_IMAGE"
       - run: npm run test:container
-      - run: npm run test:mail-container
 
   promote:
     name: Promote verified current main image
