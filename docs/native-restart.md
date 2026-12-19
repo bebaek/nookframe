@@ -7,7 +7,15 @@ The user unit `nookframe.service` runs the release selected by `current`, not th
 | Restart the installed release | `make restart` | `make queue-restart` |
 | Build and install a new release | `make update-native` | `make queue-update-native` |
 
-Finish the chat turn after queuing so it can drain. Close active Terminal tasks before doing either operation; they are not drained. Restart does not build or need npm. Update requires Node.js 24+, npm, Git, tar, Python 3, make, and a C++ compiler. It builds a separate release and installs locked dependencies while the current release serves. Only after a successful build and chat drain does it stop the service, atomically switch `current`, and start the replacement. If startup or readiness fails, it attempts to restore and start the previous release. This does not roll back persistent data; follow any release-specific migration instructions separately. Releases are retained on disk; do not delete the active or rollback release.
+Finish the chat turn after queuing so it can drain. Close active Terminal tasks before doing either operation; they are not drained. Restart does not build or need npm. Update requires Node.js 24+, npm, Git, tar, Python 3, make, and a C++ compiler. It builds a separate release and installs locked dependencies while the current release serves. Only after a successful build and chat drain does it stop the service, atomically switch `current`, and start the replacement. If startup or readiness fails, it attempts to restore and start the previous release. This does not roll back persistent data; follow any release-specific migration instructions separately. After readiness, updates keep the active release and two rollback versions. Restarts and failed updates never prune. Before enough successful updates have been recorded in `.release-history`, older builds are ranked by directory modification time, preferring builds older than the outgoing server.
+
+Preview retention against the currently running installation (no changes):
+
+```sh
+python3 -I scripts/retain-native-releases.py "$(systemctl --user show nookframe.service -p WorkingDirectory --value)" --dry-run
+```
+
+Keep persistent data outside release trees. To pin an extra release, create a `.keep` file in its root. Cleanup ignores unrecognized or incomplete trees, symlinks and pinned releases. It skips mounted trees and visible open files or working directories of the service user; process detection is best-effort, so pin releases needed by other tasks. Cleanup errors are logged without rolling back a healthy update.
 
 For deployments replacing the built-in mail scheduler, follow the [mail cutover checklist](command-jobs.md#mail-cutover-for-an-existing-deployment) before updating. Set `NOOKFRAME_COMMAND_JOBS=1` on the single owner (for a native unit, use a systemd user-service drop-in). The drain probe stops new command dispatch and waits for any active command job; pause and drain long jobs before maintenance.
 

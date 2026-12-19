@@ -103,3 +103,7 @@ until [[ $(probe) == "$new:idle" ]]; do
 done
 rollback=false
 echo 'Replacement server is listening and ready'
+if [[ -n $npm_bin ]]; then
+  python3 -I scripts/retain-native-releases.py "$home" --after-update "$previous" ||
+    echo 'Release cleanup incomplete; the healthy update remains active.' >&2
+fi
