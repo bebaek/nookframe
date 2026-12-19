@@ -130,7 +130,6 @@ header:has(.view-picker) > .badge { margin-left: 0; }
 .conversation-context { align-items: center; flex-wrap: wrap; }
 .chat-controls .conversation-context .tool-visibility { margin-left: auto; }
 .chat-controls .conversation-context .conversation-title { flex-basis: 45%; }
-.tool-notice { overflow-wrap: anywhere; font-size: 13px; margin-block: 8px; }
 .conversation-context button { font-size: inherit; padding: 2px 8px; }
 .token-usage { padding: 4px 16px; max-height: 30vh; overflow: auto; font-size: 13px; }
 .token-usage caption, .token-usage th { text-align: left; }

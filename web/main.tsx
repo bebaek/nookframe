@@ -557,18 +557,8 @@ function App() {
         </div>}
         {state?.messages.map(message => {
           const tool = message.tool;
-          if (tool) {
-            const key = `${state.threadId}:${tool.id}`;
-            if (!hideTools) return <ToolCard key={key} tool={tool} />;
-            if (tool.status === 'succeeded') return null;
-            const failed = tool.status === 'failed' || tool.status === 'interrupted';
-            return <p key={key} className={failed ? 'error tool-notice' : 'tool-status tool-notice'}>
-              {tool.name} · {tool.status}{failed && tool.output && `: ${tool.output.slice(0, 180)}${tool.output.length > 180 ? '…' : ''}`}
-            </p>;
-          }
-          if (hideTools && (message.role === 'toolResult' || message.role === 'tool')) {
-            return message.error ? <p key={message.id} className="error">{message.error}</p> : null;
-          }
+          if (hideTools && (tool || message.role === 'toolResult' || message.role === 'tool')) return null;
+          if (tool) return <ToolCard key={`${state.threadId}:${tool.id}`} tool={tool} />;
           return <article key={message.id} className={`message ${message.role}`}>{message.role !== 'assistant' && <label>{message.role === 'toolResult' ? 'Tool result' : message.role}</label>}{message.role === 'toolResult' ? <details><summary>Output</summary><pre>{message.text}</pre></details> : message.role === 'assistant' ? <MessageContent key={state.threadId} text={message.text} openPreview={openPreview} /> : <UserMessageContent text={message.text} openPreview={openPreview} />}<PhotoPreviews photos={message.photos} /><ResponseImages images={message.images} />{!hideTools && message.details && <details><summary>Tool calls</summary><pre>{message.details}</pre></details>}{message.error && <p className="error">{message.error}</p>}</article>;
         })}
         {state?.liveText && <article className="message assistant"><MessageContent key={state.threadId} text={state.liveText} streaming /></article>}
