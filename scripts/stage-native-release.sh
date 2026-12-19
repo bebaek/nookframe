@@ -21,9 +21,6 @@ trap 'rm -rf -- "$stage"' EXIT
   "$npm_bin" ci --include=dev --ignore-scripts
   "$npm_bin" rebuild node-pty --foreground-scripts
   node --run build
-  cp mail/README.md docs/mail.md
-  cp calendar/README.md docs/calendar.md
-  cp google/README.md docs/google.md
   # Installed skills refer to the release's own documentation and tooling.
   RELEASE_DIR="$stage" node --input-type=module -e '
     import { readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -34,7 +31,7 @@ trap 'rm -rf -- "$stage"' EXIT
   '
   mkdir -p bin
   # The container wrappers use /app; make release-local versions for native sessions.
-  for cli in mailctl calendarctl contactsctl googlectl filectl imagectl nookctl nookframe pi-mail-token; do
+  for cli in filectl imagectl nookctl nookframe; do
     printf '#!/bin/bash\ncd -- "$(dirname -- "$0")/.."\n' > "bin/$cli"
     awk '/^exec node / { sub("/app/", ""); print }' "scripts/$cli" >> "bin/$cli"
     chmod 700 "bin/$cli"

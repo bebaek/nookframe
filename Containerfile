@@ -7,10 +7,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 make g+
     && npm rebuild node-pty --foreground-scripts
 COPY tsconfig*.json vite.config.ts ./
 COPY server ./server
-COPY mail ./mail
-COPY calendar ./calendar
-COPY contacts ./contacts
-COPY google ./google
 COPY shared ./shared
 COPY web ./web
 RUN npm run build && npm prune --omit=dev --ignore-scripts
@@ -21,7 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     bash git curl ca-certificates ripgrep python3 python-is-python3 python3-yaml python3-bs4 make g++ pkg-config \
     gh openssh-client age jq rsync less nano procps unzip chromium poppler-utils \
     fonts-noto-cjk fonts-noto-color-emoji \
-    tini isync notmuch libsasl2-modules-kdexoauth2 \
+    tini \
     && pdftotext -v && pdfinfo -v && pdftoppm -v \
     && python -c 'from bs4 import BeautifulSoup; assert BeautifulSoup("<p>ok</p>", "html.parser").p.get_text() == "ok"' \
     && rm -rf /var/lib/apt/lists/*
@@ -44,21 +40,13 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --chmod=0644 package.json LICENSE ./
 COPY skills ./skills
-COPY --chmod=0644 mail/README.md ./docs/mail.md
 COPY --chmod=0644 docs/command-jobs.md ./docs/command-jobs.md
-COPY --chmod=0755 scripts/mailctl /usr/local/bin/mailctl
 COPY --chmod=0755 scripts/imagectl /usr/local/bin/imagectl
 COPY --chmod=0755 scripts/filectl /usr/local/bin/filectl
-COPY --chmod=0755 scripts/contactsctl /usr/local/bin/contactsctl
-COPY --chmod=0755 scripts/calendarctl /usr/local/bin/calendarctl
-COPY --chmod=0755 scripts/googlectl /usr/local/bin/googlectl
 COPY --chmod=0755 scripts/nookframe /usr/local/bin/nookframe
 COPY --chmod=0755 scripts/nookctl /usr/local/bin/nookctl
-COPY --chmod=0644 google/README.md ./docs/google.md
-COPY --chmod=0644 calendar/README.md ./docs/calendar.md
-COPY --chmod=0755 scripts/pi-mail-token /usr/local/libexec/pi-mail-token
 RUN chmod -R a+rX /app/skills /app/docs && mkdir -p /workspace /data/agent /data/state && chown -R node:node /workspace /data
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 WORKSPACE_DIR=/workspace PI_CODING_AGENT_DIR=/data/agent STATE_DIR=/data/state MAIL_DIR=/data/mail CALENDAR_DIR=/data/calendar PI_TELEMETRY=0
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 WORKSPACE_DIR=/workspace PI_CODING_AGENT_DIR=/data/agent STATE_DIR=/data/state PI_TELEMETRY=0
 USER node
 EXPOSE 3000
 ENTRYPOINT ["/usr/bin/tini", "--"]
