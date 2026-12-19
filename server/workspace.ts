@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { RpcClient, JsonAgentSessionEvent } from '@earendil-works/pi-coding-agent';
+import { logTool, type RunSource } from './tool-telemetry.js';
 import { recordUsage } from '../shared/token-usage.js';
 import type { ChatMessage, Snapshot, ToolOperation } from '../shared/protocol.js';
 import { saveModelSelection, type ModelSelection } from './models.js';
@@ -69,8 +70,10 @@ export class Workspace {
   private updateTitle(title: string) {
     this.state.threads = this.state.threads.map(t => t.id === this.state.threadId ? { ...t, title } : t);
   }
-  async startBackground(text: string, title?: string) {
+  private runSource: RunSource = 'interactive';
+  async startBackground(text: string, title?: string, source: Exclude<RunSource, 'interactive'> = 'manual') {
     if (!this.state.backgroundRun) throw new Error('Not a background workspace');
+    this.runSource = source;
     if (title) {
       if (!this.agent.setSessionName) throw new Error('Session naming unsupported');
       await this.agent.setSessionName(title);
@@ -257,6 +260,9 @@ export class Workspace {
         if (message.tool.startedAt) message.tool.endedAt = Date.now();
       }
     }
+    for (const tool of Object.values(this.state.tools)) {
+      if (tool.status === 'interrupted') logTool(tool, this.state.model, this.runSource);
+    }
     this.state.tools = {};
   }
   private append(message: unknown) {
@@ -355,6 +361,7 @@ export class Workspace {
         tool.images = this.responseImages.collect(event.result.content);
         tool.status = event.isError ? 'failed' : 'succeeded';
         tool.endedAt = Date.now();
+        if (this.state.tools[event.toolCallId] === tool) logTool(tool, this.state.model, this.runSource);
         delete this.state.tools[event.toolCallId];
         break;
       }
@@ -474,6 +481,7 @@ export class Workspace {
         try { await this.abortAgent(); } catch { /* Keep interruption marker. */ }
       }
       this.unsubscribe();
+      this.interruptTools();
       await this.agent.stop();
     } finally { this.closingAgent = false; }
   }

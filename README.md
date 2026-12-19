@@ -745,6 +745,12 @@ slash commands; choose extensions that work without interactive UI. The existing
 per-tool action approval mechanism. This variable does not configure independent
 Pi sessions launched in the terminal.
 
+### Tool telemetry
+
+Set `NOOKFRAME_TOOL_TELEMETRY=1` on the server to emit one Pino JSON line on stdout per observed live tool execution with a start and completion or interruption. Default: off. Chat visibility does not affect logging. History, command jobs and calls lost to a hard shutdown are not counted.
+
+`event=tool_execution` includes `tool`, `outcome`, `durationMs`, `model` and `source` (`interactive`, `scheduled`, `manual` job or `external` API). Failures add a heuristic `category` and, for missing dependencies, a known `dependency` or `other`. Custom tools and models are grouped. Arguments, raw output and conversation identifiers are excluded. These events reveal activity patterns; restrict journal access and forward only validated events. This does not change chat history retention.
+
 ## Behavior and scope
 
 - Independent web threads with normal read/bash/edit/write tools; separate agents

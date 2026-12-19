@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { logger } from '../server/logging.js';
 import { Workspace, type Agent } from '../server/workspace.js';
 import type { JsonAgentSessionEvent } from '@earendil-works/pi-coding-agent';
 
@@ -132,6 +133,51 @@ test('tool cards retain arguments, reconcile results, and mark unfinished calls 
     fake.emit({ type: 'message_end', message: { role: 'toolResult', toolCallId: 'orphan', toolName: 'custom', isError: true, content: [{ type: 'text', text: 'Failed' }] } });
     assert.equal(workspace.state.messages[2].tool?.status, 'failed');
   } finally { await workspace.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('tool telemetry is opt-in, bounded, and counted once per live execution', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pi-telemetry-'));
+  const fake = fakeAgent();
+  const workspace = new Workspace(fake.agent, dir);
+  const previous = process.env.NOOKFRAME_TOOL_TELEMETRY;
+  const info = t.mock.method(logger, 'info', () => {});
+  const begin = (toolName = 'bash') => fake.emit({ type: 'tool_execution_start', toolName, toolCallId: 'private', args: { command: 'private' } });
+  const end = (text: string, isError = true) => fake.emit({ type: 'tool_execution_end', toolCallId: 'private', toolName: 'bash', isError, result: { content: [{ type: 'text', text }] } });
+  try {
+    await workspace.initialize();
+    delete process.env.NOOKFRAME_TOOL_TELEMETRY;
+    begin(); end('private');
+    assert.equal(info.mock.callCount(), 0);
+    process.env.NOOKFRAME_TOOL_TELEMETRY = '1';
+    workspace.state.model = 'private/gpt-6.3-astra';
+    begin(); end('bash: jq: command not found\nCommand exited with code 127');
+    end('duplicate');
+    fake.emit({ type: 'message_end', message: { role: 'toolResult', toolCallId: 'private', isError: true, content: [] } });
+    const first = info.mock.calls[0].arguments[0] as Record<string, unknown>;
+    assert.deepEqual(first, { event: 'tool_execution', tool: 'bash', outcome: 'failed', category: 'missing_dependency', dependency: 'jq', model: 'gpt-6.3-astra', source: 'interactive', durationMs: first.durationMs });
+    assert.ok(typeof first.durationMs === 'number' && first.durationMs >= 0);
+    workspace.state.model = 'private';
+    workspace.background('private', async () => {});
+    await workspace.startBackground('private', undefined, 'scheduled');
+    begin(); end("KeyError: 'private'");
+    begin(); end("ModuleNotFoundError: No module named 'private'");
+    begin(); end('private', false);
+    begin('private'); fake.emit({ type: 'agent_settled', aborted: true });
+    const records = info.mock.calls.map(call => call.arguments[0] as Record<string, unknown>);
+    assert.equal(records.length, 5);
+    assert.equal(records[1].category, 'invalid_input');
+    assert.equal(records[1].source, 'scheduled');
+    assert.equal(records[2].dependency, 'other');
+    assert.equal(records[3].outcome, 'succeeded');
+    assert.equal(records[4].outcome, 'interrupted');
+    assert.doesNotMatch(JSON.stringify(records), /private/);
+    info.mock.mockImplementation(() => { throw new Error('sink failed'); });
+    begin(); end('private');
+  } finally {
+    if (previous === undefined) delete process.env.NOOKFRAME_TOOL_TELEMETRY;
+    else process.env.NOOKFRAME_TOOL_TELEMETRY = previous;
+    await workspace.close(); rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('history reconstructs joined tool cards without inventing execution times', async () => {

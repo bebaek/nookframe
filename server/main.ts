@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { logger } from './logging.js';
 import { existingPiRuntime, verifyExistingPiRpc } from './existing-pi.js';
 import { validateLocalAccess } from './local-access.js';
 import { existsSync } from 'node:fs';
@@ -37,7 +38,7 @@ const root = process.cwd();
 const workspaceDir = resolve(process.env.WORKSPACE_DIR ?? join(root, '.local/workspace'));
 const existingPi = process.env.NOOKFRAME_PI_MODE === 'existing' ? existingPiRuntime(process.env) : undefined;
 const agentDir = existingPi?.agentDir ?? resolve(process.env.PI_CODING_AGENT_DIR ?? join(root, '.local/agent'));
-if (existingPi) console.warn('Existing-Pi PoC: never open a chat in terminal Pi while Nookframe owns it. Stop Nookframe before resuming in Pi; closing the browser does not stop agents.');
+if (existingPi) logger.warn('Existing-Pi PoC: never open a chat in terminal Pi while Nookframe owns it. Stop Nookframe before resuming in Pi; closing the browser does not stop agents.');
 const stateDir = resolve(process.env.STATE_DIR ?? join(root, '.local/state'));
 const port = Number(process.env.PORT ?? 3000);
 const publicOrigin = process.env.PUBLIC_ORIGIN ?? `http://localhost:${port}`;
@@ -123,8 +124,8 @@ await jobRunner?.start();
 const closeSelfRuns = jobRunner && process.platform === 'linux' ? await listenSelfRuns(jobStore, draining) : undefined;
 await commandRunner?.start();
 app.server.listen(port, host, () => {
-  if (localAccess) console.warn('Local tokenless access enabled: local users and forwarded connections have shell-equivalent access. Do not proxy or tunnel this listener.');
-  console.log(`Pi workspace listening on port ${port}; workspace: ${workspaceDir}`);
+  if (localAccess) logger.warn('Local tokenless access enabled: local users and forwarded connections have shell-equivalent access. Do not proxy or tunnel this listener.');
+  logger.info({ port }, 'Pi workspace listening');
 });
 let closing = false;
 async function shutdown() {
