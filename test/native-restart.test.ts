@@ -74,6 +74,12 @@ test('release update stages before draining and rolls back a bad replacement', {
       [[ ! \${FAIL_BUILD:-} ]]
       echo "$CANDIDATE"
     `);
+    writeFileSync(join(scripts, 'retain-native-releases.py'), `import os, sys
+assert os.path.exists('started') and sys.argv[2:] == ['--after-update', ${JSON.stringify(previous)}]
+os.fstat(9)
+open('cleanup-called', 'x').close()
+sys.exit(1)
+`);
     fake('systemctl', `case "$2" in
       show) if [[ -f started ]]; then echo "$NEXT_PID"; else echo "$OLD_PID"; fi ;;
       stop) test -f staged; touch stopped; rm -f started ;;
@@ -102,7 +108,10 @@ test('release update stages before draining and rolls back a bad replacement', {
     assert.equal(readlinkSync(current), previous);
     assert.equal(existsSync(join(dir, 'started')), true);
     for (const file of ['started', 'stopped']) rmSync(join(dir, file));
+    assert.equal(existsSync(join(dir, 'cleanup-called')), false);
     const result = run(update);
+    assert.equal(existsSync(join(dir, 'cleanup-called')), true);
+    assert.match(result.stderr, /cleanup incomplete/);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(readlinkSync(current), candidate);
     assert.match(result.stdout, /listening and ready/);
