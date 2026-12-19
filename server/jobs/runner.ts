@@ -97,7 +97,8 @@ export class JobRunner {
       this.active.deadline = Date.parse(claimed.startedAt!) + run.job.timeoutSeconds * 1000;
       if (claimed.cancelRequested) { await this.finish('cancelled'); return; }
       if (Date.now() >= this.active.deadline) { await this.finish('timed_out'); return; }
-      await lease.workspace.startBackground((run.chatAccess ? 'This timer starts a normal chat, not advance approval for actions. If fresh user confirmation or input is needed, ask in this thread and end the turn without taking that action.\n\n' : '') + run.job.prompt + (run.job.notify === 'attention' ? attentionInstructions : ''), run.title);
+      await lease.workspace.startBackground((run.chatAccess ? 'This timer starts a normal chat, not advance approval for actions. If fresh user confirmation or input is needed, ask in this thread and end the turn without taking that action.\n\n' : '') + run.job.prompt + (run.job.notify === 'attention' ? attentionInstructions : ''), run.title,
+        run.scheduledFor ? 'scheduled' : run.externalKey ? 'external' : 'manual');
     } catch (error) {
       if (lease) { if (this.closing) throw error; await this.finish('failed'); return; }
       const current = (await this.store.runs()).find(r => r.id === run.id);

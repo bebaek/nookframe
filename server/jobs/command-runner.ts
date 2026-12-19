@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import lockfile from 'proper-lockfile';
+import { logger } from '../logging.js';
 import { MAX_RESULT_BYTES, parseCommandResult } from './command-result.js';
 import { CommandStore, type CommandRun, type Outcome } from './command-store.js';
 
@@ -20,7 +21,7 @@ export class CommandRunner {
   async start() {
     // An expired heartbeat alone is not evidence that old child processes exited.
     this.release = await lockfile.lock(this.store.directory, { stale: 30_000, update: 10_000, retries: 0, onCompromised: () => {
-      this.broken = true; this.stopProcess?.(); console.error('Command runner lost ownership');
+      this.broken = true; this.stopProcess?.(); logger.error('Command runner lost ownership');
     } });
     try { this.store.recover(); }
     catch (error) { await this.release(); this.release = undefined; throw error; }
@@ -36,7 +37,7 @@ export class CommandRunner {
       if (now >= this.nextPruneAt) {
         this.nextPruneAt = now + 60_000;
         try { this.store.pruneRetention(now); }
-        catch { console.error('Command history retention failed; will retry'); }
+        catch { logger.error('Command history retention failed; will retry'); }
       }
       const run = this.store.tick(now);
       if (!run) return;
@@ -46,7 +47,7 @@ export class CommandRunner {
       const notify = when === 'always' || (when === 'failure' && result.status !== 'succeeded');
       this.store.finish(run, result.status, result.code, result.output, result.truncated, notify, Date.now(), result.receipt);
       if (notify) this.store.notification(run.id, await this.notify(run).catch(() => 'failed' as const));
-    }).catch(() => { this.broken = true; console.error('Command runner stopped after an internal error; inspect run history'); })
+    }).catch(() => { this.broken = true; logger.error('Command runner stopped after an internal error; inspect run history'); })
       .finally(() => { this.active = undefined; });
   }
   private execute(run: CommandRun): Promise<{ status: Outcome; code: number | null; output: string | null; truncated: boolean; receipt: CommandRun['result'] }> {
