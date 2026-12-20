@@ -499,7 +499,7 @@ function App() {
           <button type="button" className="notification-toggle" aria-labelledby="notification-summary-label" aria-describedby="notification-summary-privacy" aria-pressed={attention.summaries} onClick={() => void attention.toggleSummaries()}>{attention.summaries ? 'On' : 'Off'}</button>
         </div>
         <p id="notification-summary-privacy" className="notification-help">May reveal conversation content on your lock screen.</p>
-        {attention.available ? <details className="notification-help"><summary>About delivery</summary><p>Background push works even with the page closed. Delivery requires internet and browser background access. If push is unavailable, keep this page open and connected.</p></details> : <p className="notification-help">Browser notifications are unavailable here.</p>}
+        {attention.available ? <details className="notification-help"><summary>About delivery</summary><p>Keep the conversation open in a connected tab for run notifications. Scheduled jobs can still notify with all tabs closed. Delivery requires internet and browser background access. If push is unavailable, keep this page open and connected.</p></details> : <p className="notification-help">Browser notifications are unavailable here.</p>}
         {attention.status && <p role="status">{attention.status}</p>}
       </section>
       {clientContext.settings}

@@ -81,6 +81,26 @@ test('push subscription destinations and keys are strictly validated', () => {
   assert.throws(() => validateSubscription({ ...subscription, keys: {} }));
 });
 
+test('closing the last tab silences interactive completions but not scheduled reviews', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'nookframe-push-presence-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const calls: string[] = [];
+  let present = true;
+  const push = new PushNotifications(dir, 'https://example.test', () => true, async (_s, payload) => {
+    calls.push(JSON.parse(String(payload)).threadId);
+    return { statusCode: 201, body: '', headers: {} };
+  }, undefined, () => present);
+  push.subscribe('phone', subscription);
+  const threads = (busy: boolean) => [{ id: 'chat', busy }] as ThreadChoice[];
+  push.update(threads(true));
+  present = false;
+  push.update(threads(false));
+  await push.notify(undefined, ['review']);
+  present = true;
+  push.update(threads(false));
+  assert.deepEqual(calls, ['review']);
+});
+
 test('focused completions are suppressed across devices; different threads still push', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'nookframe-push-focus-'));
   const calls: string[] = [];

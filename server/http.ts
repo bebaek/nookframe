@@ -56,7 +56,13 @@ export function createApp(workspace: Workspace | Workspaces, config: { externalR
   const sessions = new BrowserSessions(config.token, config.stateDir);
   const pushFocus = new PushFocus(Date.now, session => sessions.valid(session));
   const push = secure && config.stateDir ? new PushNotifications(config.stateDir, origin, id => sessions.valid(id), undefined,
-    threadId => pushFocus.has(threadId)) : undefined;
+    threadId => pushFocus.has(threadId), threadId => {
+      for (const [ws, session] of browserSockets) {
+        const current = pool ? selected.get(ws)?.workspace : single;
+        if (ws.readyState === WebSocket.OPEN && current?.state.threadId === threadId && sessions.valid(session)) return true;
+      }
+      return false;
+    }) : undefined;
   const browserSockets = new Map<WebSocket, string>();
   const photos = config.stateDir ? new PhotoStore(join(config.stateDir, 'photos')) : undefined;
   const artifacts = config.stateDir ? new ArtifactStore(config.stateDir) : undefined;

@@ -24,7 +24,8 @@ export class PushNotifications {
   private pending = new Set<string>();
   constructor(directory: string, private subject: string, private valid: (session: string) => boolean,
     private send: typeof webpush.sendNotification = webpush.sendNotification,
-    private focused: (threadId: string) => boolean = () => false) {
+    private focused: (threadId: string) => boolean = () => false,
+    private present: (threadId: string) => boolean = () => true) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     this.file = join(directory, 'push.json');
     this.saved = existsSync(this.file) ? JSON.parse(readFileSync(this.file, 'utf8')) : { keys: webpush.generateVAPIDKeys(), subscriptions: {} };
@@ -52,7 +53,8 @@ export class PushNotifications {
     this.save();
   }
   update(threads: ThreadChoice[]) {
-    const finished = threads.filter(t => this.busy.has(t.id) && t.busy === false).map(t => t.id);
+    // Only interactive completions require an open tab. Jobs call notify directly.
+    const finished = threads.filter(t => this.busy.has(t.id) && t.busy === false && this.present(t.id)).map(t => t.id);
     this.busy = new Set(threads.filter(t => t.busy && !t.backgroundBusy).map(t => t.id));
     if (finished.length) void this.notify(undefined, finished, new Map(threads.map(t => [t.id, t.notificationSummary ?? ''])));
   }

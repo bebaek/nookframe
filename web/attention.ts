@@ -12,5 +12,5 @@ export class AttentionTracker {
 }
 
 export function chatNeedsAttention(threadId: string, selected: string | undefined, chat: boolean, visible: boolean, focused: boolean) {
-  return threadId !== selected || !chat || !visible || !focused;
+  return threadId === selected && (!chat || !visible || !focused);
 }
