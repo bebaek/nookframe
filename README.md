@@ -321,9 +321,12 @@ Nookframe Pi profile's **OpenAI Codex (legacy)** login (set it up with `pi` →
 provide this quota. Checks are manual, and the unofficial usage endpoint may change.
 
 Use **Settings → Notifications → On** to opt in. On HTTPS with persistent server state,
-Nookframe subscribes this browser to encrypted Web Push. Server-observed run
-completions (including failures and stops) notify even when the page is suspended
-or closed. Push is suppressed on all devices when the completed conversation
+Nookframe subscribes this browser to encrypted Web Push. Interactive run completions
+(including failures and stops) notify a subscribed browser only if a connected
+tab in that same browser session still has the conversation selected. A desktop
+background tab counts for that browser, not for your phone. Scheduled
+jobs such as daily reviews can notify even with all tabs closed, according to their
+notification policy. Push is suppressed on all devices when the completed conversation
 is visible and focused on any signed-in device connected to this server. A focused
 tab showing a different conversation does not suppress it. This is a single-user
 workspace; invalid or expired logins do not count, and separate server slots do not
@@ -369,8 +372,8 @@ hosts is required. Login expiry/token rotation invalidates subscriptions; sign-o
 removes the current login's subscription. Sign in again to renew it.
 
 If background push cannot be enabled, local notifications still work while the
-page stays connected. These notify only outside the focused conversation and
-open the originating conversation. Reconnection does not replay missed local
+page stays connected. Only a tab with the conversation selected can send a local
+completion notification, and only when the chat isn't focused. Reconnection does not replay missed local
 notifications. Unsupported workers fall back to basic desktop notifications.
 Turning **Notifications** off removes this login's push subscription and turns off local
 notifications in this tab; other open tabs may retain their own local preference.

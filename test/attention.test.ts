@@ -19,9 +19,10 @@ test('attention detects each observed run ending once, not history or catalog ed
   assert.deepEqual(tracker.update([thread('a')]), [], 'missing busy state is not completion');
 });
 
-test('only the visible focused selected chat suppresses attention', () => {
+test('only a selected conversation outside focused chat needs attention', () => {
   assert.equal(chatNeedsAttention('a', 'a', true, true, true), false);
-  assert.equal(chatNeedsAttention('a', 'b', true, true, true), true);
+  assert.equal(chatNeedsAttention('a', 'b', true, true, true), false);
+  assert.equal(chatNeedsAttention('a', undefined, false, false, false), false);
   assert.equal(chatNeedsAttention('a', 'a', false, true, true), true);
   assert.equal(chatNeedsAttention('a', 'a', true, false, true), true);
   assert.equal(chatNeedsAttention('a', 'a', true, true, false), true);
