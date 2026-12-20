@@ -25,7 +25,7 @@ export class PushNotifications {
   constructor(directory: string, private subject: string, private valid: (session: string) => boolean,
     private send: typeof webpush.sendNotification = webpush.sendNotification,
     private focused: (threadId: string) => boolean = () => false,
-    private present: (threadId: string) => boolean = () => true) {
+    private present: (session: string, threadId: string) => boolean = () => true) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     this.file = join(directory, 'push.json');
     this.saved = existsSync(this.file) ? JSON.parse(readFileSync(this.file, 'utf8')) : { keys: webpush.generateVAPIDKeys(), subscriptions: {} };
@@ -54,23 +54,29 @@ export class PushNotifications {
   }
   update(threads: ThreadChoice[]) {
     // Only interactive completions require an open tab. Jobs call notify directly.
-    const finished = threads.filter(t => this.busy.has(t.id) && t.busy === false && this.present(t.id)).map(t => t.id);
+    const finished = threads.filter(t => this.busy.has(t.id) && t.busy === false).map(t => t.id);
     this.busy = new Set(threads.filter(t => t.busy && !t.backgroundBusy).map(t => t.id));
-    if (finished.length) void this.notify(undefined, finished, new Map(threads.map(t => [t.id, t.notificationSummary ?? ''])));
+    if (finished.length) void this.notify(undefined, finished, new Map(threads.map(t => [t.id, t.notificationSummary ?? ''])), this.present);
   }
-  async notify(only?: string, finished?: string[], summaries = new Map<string, string>()) {
+  async notify(only?: string, finished?: string[], summaries = new Map<string, string>(),
+    eligible?: (session: string, threadId: string) => boolean) {
     // Freeze the completion-time decision across devices; focus changing during
     // delivery must not cause only some devices to receive a suppressed event.
     const destinations = finished?.filter(threadId => !this.focused(threadId));
     if (destinations?.length === 0) return;
-    for (const [id, subscription] of Object.entries(this.saved.subscriptions)) {
+    const deliveries = Object.entries(this.saved.subscriptions).map(([id, subscription]) => ({
+      id, subscription,
+      threads: eligible ? destinations?.filter(threadId => eligible(id, threadId)) : destinations,
+    }));
+    for (const { id, subscription, threads } of deliveries) {
       if (!this.valid(id)) { this.remove(id); continue; }
+      if (threads?.length === 0) continue;
       if ((only && only !== id) || this.pending.has(id)) continue;
       this.pending.add(id);
       try {
         // Summaries are opt-in per subscription and stay inside the encrypted
         // payload. Never put conversation content or identifiers in headers.
-        for (const threadId of destinations ?? [undefined]) {
+        for (const threadId of threads ?? [undefined]) {
           if (!this.valid(id) || this.saved.subscriptions[id] !== subscription) break;
           const summary = this.saved.summaries?.[id] && threadId ? notificationSummary(summaries.get(threadId) ?? '') : '';
           await this.send(subscription, JSON.stringify({ type: 'attention', ...(threadId ? { threadId } : {}), ...(summary ? { summary } : {}) }), {

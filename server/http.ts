@@ -56,10 +56,11 @@ export function createApp(workspace: Workspace | Workspaces, config: { externalR
   const sessions = new BrowserSessions(config.token, config.stateDir);
   const pushFocus = new PushFocus(Date.now, session => sessions.valid(session));
   const push = secure && config.stateDir ? new PushNotifications(config.stateDir, origin, id => sessions.valid(id), undefined,
-    threadId => pushFocus.has(threadId), threadId => {
+    threadId => pushFocus.has(threadId), (subscriber, threadId) => {
       for (const [ws, session] of browserSockets) {
+        if (session !== subscriber || ws.readyState !== WebSocket.OPEN) continue;
         const current = pool ? selected.get(ws)?.workspace : single;
-        if (ws.readyState === WebSocket.OPEN && current?.state.threadId === threadId && sessions.valid(session)) return true;
+        if (current?.state.threadId === threadId) return true;
       }
       return false;
     }) : undefined;

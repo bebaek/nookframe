@@ -81,6 +81,33 @@ test('push subscription destinations and keys are strictly validated', () => {
   assert.throws(() => validateSubscription({ ...subscription, keys: {} }));
 });
 
+test('interactive push requires a matching tab per browser; reviews reach both without tabs', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'nookframe-push-devices-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const calls: string[] = [];
+  const tabs = new Map([['desktop', 'chat'], ['phone', 'other']]);
+  const push = new PushNotifications(dir, 'https://example.test', () => true, async (s, payload) => {
+    calls.push(`${s.endpoint === subscription.endpoint ? 'desktop' : 'phone'}:${JSON.parse(String(payload)).threadId}`);
+    return { statusCode: 201, body: '', headers: {} };
+  }, undefined, (session, thread) => tabs.get(session) === thread);
+  push.subscribe('desktop', subscription);
+  push.subscribe('phone', { ...subscription, endpoint: subscription.endpoint + '-phone' });
+  const threads = (busy: boolean) => ['chat', 'other'].map(id => ({ id, busy })) as ThreadChoice[];
+  push.update(threads(true));
+  push.update(threads(false));
+  tabs.clear(); // Delivery of the second push must use completion-time presence.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ['desktop:chat', 'phone:other']);
+  tabs.set('desktop', 'chat');
+  push.update(threads(true));
+  push.update(threads(false));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ['desktop:chat', 'phone:other', 'desktop:chat']);
+  tabs.clear();
+  await push.notify(undefined, ['review']);
+  assert.deepEqual(calls.slice(3), ['desktop:review', 'phone:review']);
+});
+
 test('closing the last tab silences interactive completions but not scheduled reviews', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'nookframe-push-presence-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

@@ -322,8 +322,9 @@ provide this quota. Checks are manual, and the unofficial usage endpoint may cha
 
 Use **Settings → Notifications → On** to opt in. On HTTPS with persistent server state,
 Nookframe subscribes this browser to encrypted Web Push. Interactive run completions
-(including failures and stops) notify only if a connected, signed-in tab on this
-server still has that conversation selected. A background tab counts. Scheduled
+(including failures and stops) notify a subscribed browser only if a connected
+tab in that same browser session still has the conversation selected. A desktop
+background tab counts for that browser, not for your phone. Scheduled
 jobs such as daily reviews can notify even with all tabs closed, according to their
 notification policy. Push is suppressed on all devices when the completed conversation
 is visible and focused on any signed-in device connected to this server. A focused
