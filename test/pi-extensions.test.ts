@@ -2,14 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { piExtensionArgs } from '../server/pi-extensions.js';
 
-test('extension discovery remains disabled by default and with an empty list', () => {
-  assert.deepEqual(piExtensionArgs(undefined), ['--no-extensions']);
-  assert.deepEqual(piExtensionArgs('[]'), ['--no-extensions']);
+test('unset and empty extension lists preserve Pi defaults', () => {
+  assert.deepEqual(piExtensionArgs(undefined), []);
+  assert.deepEqual(piExtensionArgs('[]'), []);
 });
 
 test('explicit extensions are passed as separate arguments in configured order', () => {
   assert.deepEqual(piExtensionArgs(JSON.stringify(['builtin:mcp', '/opt/pi tools/custom.ts', './local.ts'])), [
-    '--no-extensions', '--extension', 'builtin:mcp',
+    '--extension', 'builtin:mcp',
     '--extension', '/opt/pi tools/custom.ts', '--extension', './local.ts',
   ]);
 });
