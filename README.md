@@ -716,17 +716,17 @@ account credentials, and provision the access token through a private secret
 management system. Keep cluster manifests and operational runbooks outside this
 repository; the application does not apply cluster resources.
 
-### Explicit Pi extensions and MCP
+### Pi extensions and MCP
 
-Deployments can opt in to trusted extensions for web chat:
+Web chat uses Pi's default extension discovery for the active Pi profile and
+loads Nookframe's bundled extensions. To load additional extensions:
 
 ```sh
 NOOKFRAME_PI_EXTENSIONS='["builtin:mcp"]'
 ```
 
-Nookframe always loads its bundled ephemeral client-context extension, keeps
-`--no-extensions`, and adds one `--extension` argument per configured entry;
-configured/discovered extensions remain disabled. Entries may be Pi built-in names
+Nookframe adds one `--extension` argument per configured entry without disabling
+discovery. Entries may be Pi built-in names
 or extension file/directory paths. Prefer absolute paths for mounted extensions;
 relative paths resolve from `WORKSPACE_DIR`. Empty or whitespace-padded entries,
 control characters, CLI flags, and invalid JSON fail startup without echoing the
@@ -786,8 +786,8 @@ Set `NOOKFRAME_TOOL_TELEMETRY=1` on the server to emit one Pino JSON line on std
   not replace an existing saved web preference. To reset a stale preference, stop
   the server and back up/remove the affected thread's `model.json` (or the legacy
   `$STATE_DIR/model.json` fallback), then restart.
-- Extension discovery is disabled; deployments can explicitly opt in with
-  `NOOKFRAME_PI_EXTENSIONS`. Project-local trust-gated resources are ignored.
+- Web chat uses Pi's default extension discovery. Project-local trust-gated
+  resources are ignored. Restricted background jobs still disable discovery.
   In web chat, slash commands, extension dialogs, uploads, in-session branching,
   steering/follow-up controls, and file browsing are intentionally deferred.
   Interactive terminal pi is independent and uses its normal CLI behavior.

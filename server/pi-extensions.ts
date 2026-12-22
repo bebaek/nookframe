@@ -1,6 +1,5 @@
-// Keep discovery disabled: deployments explicitly opt in to trusted extensions.
 export function piExtensionArgs(value: string | undefined): string[] {
-  const args = ['--no-extensions'];
+  const args: string[] = [];
   if (value === undefined) return args;
   const invalid = () => new Error('NOOKFRAME_PI_EXTENSIONS must be a JSON array of nonempty extension strings (not CLI flags)');
   let entries: unknown;
