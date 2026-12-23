@@ -383,6 +383,8 @@ There is no separate approval-needed or stalled-run detection yet.
 
 The homepage lists recent threads without starting an agent. Select a conversation
 or choose **New thread**. Use **←** on mobile or **← Threads** on desktop to return without stopping active work.
+Browser Back returns to the top of the list, where the last viewed thread is marked.
+Forward reopens it. Switching directly between chats replaces the current history entry.
 **Search threads** on the homepage and in the desktop **Thread** menu filters titles and searches saved
 user/assistant message text after a short typing pause. Searches are case-insensitive;
 all words must match, and double quotes group an exact phrase. Up to 50 matching

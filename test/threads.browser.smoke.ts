@@ -64,6 +64,10 @@ test('mobile threads: real RPC histories, tab-local selection, URL reload, per-t
     }
     await login(a); await login(b); await selected(a, first);
     await a.getByText('Reply to First conversation', { exact: true }).waitFor();
+    await a.goBack();
+    await a.getByRole('list', { name: 'Recent threads' }).waitFor();
+    await a.goForward();
+    await selected(a, first);
     await a.getByLabel('Message', { exact: true }).fill('Draft for first');
     await b.getByRole('button', { name: 'Thread & model', exact: true }).click();
     await b.getByLabel('Search threads', { exact: true }).fill('rollback');
@@ -187,6 +191,31 @@ test('mobile threads: real RPC histories, tab-local selection, URL reload, per-t
     await pagination.getByText('Page 2 of 2', { exact: false }).waitFor();
     await selected(a, newest.id);
     assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await a.getByRole('button', { name: 'Close controls' }).click();
+    await a.setViewportSize({ width: 360, height: 640 });
+    await a.getByRole('button', { name: 'Conversation options' }).waitFor();
+    await a.locator('.transcript').evaluate(el => {
+      el.firstElementChild!.setAttribute('style', 'min-height: 8000px');
+      el.scrollTop = el.scrollHeight;
+    });
+    await a.waitForFunction(() => document.querySelector('.transcript')!.scrollTop > 4000);
+    await a.getByRole('button', { name: 'Back to threads' }).click();
+    const home = a.locator('.thread-home');
+    await home.waitFor();
+    assert.ok(await home.evaluate(el => el.scrollHeight > el.clientHeight));
+    assert.equal(await home.evaluate(el => el.scrollTop), 0, 'returning from a long chat shows the newest threads');
+    await home.getByRole('button', { name: /Last viewed/ }).filter({ hasText: newest.title }).waitFor();
+    await a.goForward();
+    await a.getByLabel('Message', { exact: true }).fill('Keep across navigation');
+    assert.equal(new URL(a.url()).hash, `#thread=${encodeURIComponent(newest.id)}`);
+    await a.goBack();
+    await home.waitFor();
+    await home.getByRole('button', { name: /Last viewed/ }).click();
+    await a.getByRole('button', { name: 'Conversation options' }).waitFor();
+    await a.goBack();
+    await home.waitFor();
+    await a.goForward();
+    assert.equal(await a.getByLabel('Message', { exact: true }).inputValue(), 'Keep across navigation');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); await app.close(); await workspace.close(); await rm(dir, { recursive: true, force: true }); }
 });

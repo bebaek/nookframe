@@ -133,6 +133,9 @@ function App() {
   }
   const socket = useRef<WebSocket | null>(null);
   const activeThread = useRef(initialThread());
+  const [lastViewed, setLastViewed] = useState<string>();
+  const historyTarget = useRef<string | null>(null);
+  const [historyChange, setHistoryChange] = useState(0);
   const startRequest = useRef<string | undefined>((() => {
     try { return sessionStorage.getItem('nookframe.startRequest') ?? undefined; }
     catch { return undefined; }
@@ -150,11 +153,20 @@ function App() {
     setTab('chat'); setAttentionTarget(id);
   }, signedIn);
   const sent = useRef<{ id: string; type: string; text?: string; threadId: string; photos?: string[]; decision?: string } | null>(null);
-  function rememberSelection(threadId: string) {
+  function rememberSelection(threadId: string, listCapable = false) {
     activeThread.current = threadId;
-    if (location.hash === '#terminal' || location.hash.startsWith('#command-run=')) return;
-    const hash = threadId ? `#thread=${encodeURIComponent(threadId)}` : '';
-    history.replaceState(null, '', `${location.pathname}${location.search}${hash}`);
+    if (historyTarget.current !== null || location.hash === '#terminal' || location.hash.startsWith('#command-run=')) return;
+    const base = `${location.pathname}${location.search}`;
+    const url = threadId ? `${base}#thread=${encodeURIComponent(threadId)}` : base;
+    if (listCapable && threadId) {
+      setLastViewed(threadId);
+      // Keep one conversation entry above the list, including on direct links.
+      // Switching threads replaces that entry; snapshots and reloads never stack it.
+      if (!history.state?.nookframeThread) {
+        history.replaceState(null, '', base);
+        history.pushState({ nookframeThread: true }, '', url);
+      } else if (initialThread() !== threadId) history.replaceState(history.state, '', url);
+    } else if (initialThread() !== threadId || history.state?.nookframeThread) history.replaceState(null, '', url);
   }
   const composer = useRef<HTMLTextAreaElement>(null);
   const terminalTab = useRef<HTMLButtonElement>(null);
@@ -220,7 +232,7 @@ function App() {
     sent.current = null; setPending(false);
     upload.current?.abort(); setPhotoDrafts({});
     catalog.current = []; setUnread(new Set());
-    attention.clear(); setAttentionTarget(undefined);
+    attention.clear(); setAttentionTarget(undefined); setLastViewed(undefined); historyTarget.current = null;
     setLockedThreadId(undefined); setTakeovers({ incoming: [] });
     setTakeoverError(''); takeoverTarget.current = undefined;
   }
@@ -295,7 +307,7 @@ function App() {
             if (sent.current?.type === 'prompt' && sent.current.threadId === '') sent.current.threadId = target;
             rememberStart();
           }
-          rememberSelection(message.state.threadId);
+          rememberSelection(message.state.threadId, message.state.threadListOnly !== undefined);
           if ((message.selected || message.state.movedTo) && message.state.threadId && message.state.threadId === takeoverTarget.current) {
             setTakeoverError(''); takeoverTarget.current = undefined;
           }
@@ -321,7 +333,8 @@ function App() {
           if (message.lockedThreadId) setLockedThreadId(message.lockedThreadId);
           if (message.id === sent.current?.id && (sent.current?.type.startsWith('takeover_') || sent.current?.type === 'switch_thread' && takeoverTarget.current)) setTakeoverError(message.message);
           if (sent.current && message.id === sent.current.id) {
-            if (sent.current.type === 'release_thread') rememberSelection(sent.current.threadId);
+            if (sent.current.type === 'release_thread') rememberSelection(sent.current.threadId, true);
+            if (sent.current.type === 'switch_thread' || sent.current.type === 'draft_thread') rememberSelection(activeThread.current, true);
             if (sent.current.type === 'prompt') rememberStart();
             sent.current = null; setPending(false);
           }
@@ -405,7 +418,10 @@ function App() {
     if (type === 'prompt') inputHistory.reset();
     if (!connected || pending || sent.current || !socket.current || (uploading && type !== 'stop')) return;
     if (mobile && state?.sessionSharingWarning && !sharingAcknowledged.current && ['new_thread', 'switch_thread', 'prompt'].includes(type)) {
-      if (!window.confirm(`${state.sessionSharingWarning}\n\nContinue in Nookframe?`)) return;
+      if (!window.confirm(`${state.sessionSharingWarning}\n\nContinue in Nookframe?`)) {
+        rememberSelection(state.threadId, state.threadListOnly !== undefined);
+        return;
+      }
       sharingAcknowledged.current = true;
     }
     reading.show();
@@ -474,10 +490,33 @@ function App() {
     return () => window.removeEventListener('hashchange', openDestination);
   }, [signedIn, checkingAuth]);
 
+  useEffect(() => {
+    if (!signedIn) return;
+    function navigate() {
+      if (location.hash && !location.hash.startsWith('#thread=')) return;
+      historyTarget.current = initialThread();
+      setHistoryChange(value => value + 1);
+      setTab('chat');
+      document.getElementById('chat-controls')?.hidePopover();
+    }
+    window.addEventListener('popstate', navigate);
+    return () => window.removeEventListener('popstate', navigate);
+  }, [signedIn]);
+
+  useEffect(() => {
+    const target = historyTarget.current;
+    if (target === null || !state || !connected || pending || uploading || state.threadChanging) return;
+    historyTarget.current = null;
+    if (state.threadListOnly === undefined) return;
+    if (state.threadId === target) { rememberSelection(target, true); return; }
+    if (target) command('switch_thread', undefined, target);
+    else command('draft_thread');
+  }, [historyChange, state, connected, pending, uploading]);
+
   // Legacy single-workspace servers have no thread-list destination.
   const mobileConversation = mobile && state?.threadListOnly === false;
   const controlsLabel = mobileConversation ? 'Conversation options' : 'Thread & model';
-  const backToThreads = state?.threadId && (!mobile || mobileConversation) && <button type="button" className="secondary back-threads" aria-label="Back to threads" disabled={!connected || pending || uploading || state.threadChanging} onClick={() => command('draft_thread')}>{mobile ? '←' : '← Threads'}</button>;
+  const backToThreads = state?.threadId && (!mobile || mobileConversation) && <button type="button" className="secondary back-threads" aria-label="Back to threads" disabled={!connected || pending || uploading || state.threadChanging} onClick={() => history.state?.nookframeThread ? history.back() : command('draft_thread')}>{mobile ? '←' : '← Threads'}</button>;
   const threadButton = <button type="button" className="secondary conversation-options" popoverTarget="chat-controls" aria-label={controlsLabel} title={controlsLabel}>{mobile ? '⋮' : 'Thread'}</button>;
   const contextBar = <div className="conversation-context" title={state?.model}>{!mobile && backToThreads}<span className="conversation-title">{threadTitle || (state?.threadId ? 'New thread (unsaved)' : 'Chat')}</span><span>{state?.model.split('/').at(-1)}</span>{!mobile && threadButton}
     <button type="button" className="secondary tool-visibility" onClick={() => {
@@ -558,7 +597,7 @@ function App() {
         open={r => takeoverCommand('takeover_open', r.threadId, r.id)}
         inspect={id => { setTab('chat'); setAttentionTarget(id); }} notify={attention.notifyTakeover} />
       <section className="chat-pane" hidden={tab !== 'chat'}>
-      {!state ? <p className="notice" role="status">{error || (activeThread.current ? 'Opening thread…' : 'Loading threads…')}</p> : home ? <main className="thread-home">
+      {!state ? <p className="notice" role="status">{error || (activeThread.current ? 'Opening thread…' : 'Loading threads…')}</p> : home ? <main key="thread-home" className="thread-home">
         <div className="controls-heading"><h2>Threads</h2>
           <button type="button" disabled={!connected || pending} onClick={() => command('new_thread')}>New thread</button>
         </div>
@@ -567,7 +606,7 @@ function App() {
         {state.notice && <p className="notice">{state.notice}</p>}
         {error && <p role="alert" className="error">{error}</p>}
         {unsaved && !state.threads.some(t => t.id === unsaved) && <button className="secondary" disabled={!connected || pending} onClick={() => command('switch_thread', undefined, unsaved)}>Resume unsaved thread</button>}
-        <ThreadSearch showRecent threads={state.threads} unread={unread} disabled={!connected || pending} select={id => command('switch_thread', undefined, id)} />
+        <ThreadSearch showRecent lastViewed={lastViewed} threads={state.threads} unread={unread} disabled={!connected || pending} select={id => command('switch_thread', undefined, id)} />
       </main> : <>
       {!mobile && contextBar}
       {state && usageThread === state.threadId && <section className="token-usage" aria-label="Usage details"><OpenAIQuotaPanel key={state.threadId} /><div>Context window: {state.contextUsage ? `${state.contextUsage.tokens?.toLocaleString() ?? 'Unknown'} / ${state.contextUsage.contextWindow.toLocaleString()} tokens` : 'Not reported'}</div>{state.usage ? <table><caption>Token usage · {state.usage.calls} model {state.usage.calls === 1 ? 'call' : 'calls'}</caption><thead><tr><th>Metric</th><th>Conversation</th><th>Last call</th></tr></thead><tbody>
@@ -578,7 +617,7 @@ function App() {
         })}</tbody></table> : 'No model calls recorded yet.'}</section>}
       {!mobile && <AgentPresence threadId={state?.threadId} />}
       {reading.hidden && <button type="button" className="reading-controls" onClick={reading.reveal} aria-label="Show chat controls">Show controls</button>}
-      <main className="transcript" ref={scroll.transcript} onScroll={scroll.onScroll} {...reading.gestures}>
+      <main key="transcript" className="transcript" ref={scroll.transcript} onScroll={scroll.onScroll} {...reading.gestures}>
         <div ref={scroll.content}>
         {!state?.messages.length && <div className="empty"><h2>What shall we work on?</h2>
           {!!state?.promptExamples?.length && <div className="prompt-examples" aria-label="Prompt examples">{state.promptExamples.map((example, index) =>
