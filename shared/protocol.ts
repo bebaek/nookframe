@@ -46,6 +46,7 @@ export interface Snapshot {
   notice: string;
   threadId: string;
   threads: ThreadChoice[];
+  threadListOnly?: boolean;
   threadChanging: boolean;
 }
 export type ClientCommand =

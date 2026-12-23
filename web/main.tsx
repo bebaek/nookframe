@@ -52,6 +52,8 @@ function App() {
   const [authPending, setAuthPending] = useState(false);
   const [connected, setConnected] = useState(false);
   const [state, setState] = useState<Snapshot>();
+  const home = state?.threadListOnly;
+  const [unsaved, setUnsaved] = useState<string>();
   const threadTitle = state?.threads.find(thread => thread.id === state.threadId)?.title;
   const runStatus = state?.backgroundRun?.stopping ? 'Stopping…' : state?.busy || state?.backgroundRun ? 'Working' : '';
   const tabThreadTitle = signedIn && state?.threadId ? threadTitle || 'New thread' : '';
@@ -198,8 +200,8 @@ function App() {
     if (tab !== 'chat' || !composer.current) return;
     composer.current.style.height = '0px';
     composer.current.style.height = `${Math.min(144, Math.max(44, composer.current.scrollHeight + 2))}px`;
-  }, [draft, tab, signedIn]);
-  const scroll = useTranscriptScroll(signedIn && !checkingAuth && tab === 'chat', state?.threadId);
+  }, [draft, tab, signedIn, home]);
+  const scroll = useTranscriptScroll(signedIn && !checkingAuth && tab === 'chat' && !!state && !home, state?.threadId);
   const [composerFocused, setComposerFocused] = useState(false);
   const reading = useMobileReading(signedIn && !checkingAuth && tab === 'chat', state?.threadId,
     composerFocused || uploading || photos.length > 0 || !!draft || pending || !connected || !!error || !!state?.notice,
@@ -212,7 +214,7 @@ function App() {
 
   function lock() {
     inputHistory.reset();
-    setSignedIn(false); setConnected(false); setState(undefined); setDrafts({});
+    setSignedIn(false); setConnected(false); setState(undefined); setDrafts({}); setUnsaved(undefined);
     sharingAcknowledged.current = false;
     setTerminalOpened(false); setPreviewByThread({}); setTab('chat'); setToken('');
     sent.current = null; setPending(false);
@@ -280,7 +282,7 @@ function App() {
       attention.clear();
       const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`);
       socket.current = ws;
-      ws.onopen = () => { if (!disposed) ws.send(JSON.stringify({ type: 'auth', threadId: activeThread.current, openNewChat: !activeThread.current, startRequestId: startRequest.current })); };
+      ws.onopen = () => { if (!disposed) ws.send(JSON.stringify({ type: 'auth', threadId: activeThread.current, startRequestId: startRequest.current })); };
       ws.onmessage = event => {
         if (disposed) return;
         const message = JSON.parse(event.data) as ServerMessage;
@@ -399,7 +401,7 @@ function App() {
     }
   }, [composerReady, state?.threadId]);
 
-  function command(type: 'prompt' | 'stop' | 'set_model' | 'new_thread' | 'switch_thread' | 'delete_thread' | 'release_thread', model?: ModelChoice, targetId?: string, makePiDefault = false) {
+  function command(type: 'prompt' | 'stop' | 'set_model' | 'new_thread' | 'draft_thread' | 'switch_thread' | 'delete_thread' | 'release_thread', model?: ModelChoice, targetId?: string, makePiDefault = false) {
     if (type === 'prompt') inputHistory.reset();
     if (!connected || pending || sent.current || !socket.current || (uploading && type !== 'stop')) return;
     if (mobile && state?.sessionSharingWarning && !sharingAcknowledged.current && ['new_thread', 'switch_thread', 'prompt'].includes(type)) {
@@ -415,6 +417,8 @@ function App() {
       rememberSelection('');
       rememberStart();
     }
+    if (type === 'draft_thread' && !threadTitle) setUnsaved(threadId);
+    if (type === 'release_thread' || type === 'delete_thread') setUnsaved(current => current === threadId ? undefined : current);
     if (type === 'switch_thread') rememberStart();
     setPending(true); setError('');
     socket.current.send(JSON.stringify({ type, id, threadId, targetId, ...(type === 'prompt' ? { text: draft, photos: photos.filter(p => p.kind !== 'file').map(p => p.id), files: photos.filter(p => p.kind === 'file').map(p => p.id), clientContext: clientContext.context() } : {}), ...(model ? { provider: model.provider, modelId: model.id, ...(makePiDefault ? { makePiDefault } : {}) } : {}) }));
@@ -470,8 +474,9 @@ function App() {
     return () => window.removeEventListener('hashchange', openDestination);
   }, [signedIn, checkingAuth]);
 
+  const backToThreads = state?.threadId && <button type="button" className="secondary back-threads" aria-label="Back to threads" disabled={!connected || pending || uploading || state.threadChanging} onClick={() => command('draft_thread')}>← Threads</button>;
   const threadButton = <button type="button" className="secondary" popoverTarget="chat-controls" aria-label="Thread & model" title="Thread & model">Thread</button>;
-  const contextBar = <div className="conversation-context" title={state?.model}><span className="conversation-title">{threadTitle || (state?.threadId ? 'New thread (unsaved)' : 'Chat')}</span><span>{state?.model.split('/').at(-1)}</span>{!mobile && threadButton}
+  const contextBar = <div className="conversation-context" title={state?.model}>{!mobile && backToThreads}<span className="conversation-title">{threadTitle || (state?.threadId ? 'New thread (unsaved)' : 'Chat')}</span><span>{state?.model.split('/').at(-1)}</span>{!mobile && threadButton}
     <button type="button" className="secondary tool-visibility" onClick={() => {
       scroll.preserveMessage();
       setHideTools(!hideTools);
@@ -499,7 +504,7 @@ function App() {
       </nav>}
       {signedIn && mobile && <AgentPresence mobile threadId={state?.threadId} />}
       <span role="status" className={connected ? `badge online${mobile && !runStatus ? ' visually-hidden' : ''}` : 'badge'}>{connected ? runStatus || 'Ready' : signedIn ? 'Connecting…' : 'Locked'}</span>
-      {signedIn && mobile && tab === 'chat' && threadButton}
+      {signedIn && mobile && tab === 'chat' && !home && <>{backToThreads}{threadButton}</>}
     </header>
     {checkingAuth ? <main className="login"><p>Checking sign-in…</p>{error && <p role="status">{error}</p>}</main> : !signedIn ? <main className="login"><h2>Open your workspace</h2><p>This grants access to a shell and all files inside your container.</p><form onSubmit={event => { event.preventDefault(); void authenticate('login'); }}><label htmlFor="token">Access token</label><input id="token" type="password" autoComplete="current-password" value={token} onChange={e => setToken(e.target.value)} required /><button disabled={authPending}>Connect</button></form><small>Stay signed in on this browser for 30 days, including after redeployments. Use only trusted devices; cookies are required. The access token is not saved in browser storage.</small>{error && <p role="alert">{error}</p>}</main> : <>
       <main id="settings-pane" className="settings-pane" hidden={tab !== 'settings'} aria-label="Settings">
@@ -519,7 +524,7 @@ function App() {
       {clientContext.settings}
       <button type="button" className="secondary sign-out" disabled={authPending} onClick={() => void authenticate('logout')}>Sign out</button>
       </main>
-      <section id="chat-controls" popover="auto" aria-label="Thread and model" className="chat-controls">
+      {!home && <section id="chat-controls" popover="auto" aria-label="Thread and model" className="chat-controls">
       <div className="controls-heading"><h2>Thread &amp; model</h2><button type="button" className="secondary" aria-label="Close controls" popoverTarget="chat-controls" popoverTargetAction="hide">×</button></div>
       {mobile && contextBar}
       {state && <section className="thread-picker">
@@ -538,7 +543,7 @@ function App() {
       {state && <section className="model-picker"><label htmlFor="model">Model</label><ModelPicker key={`${state.threadId}:${state.model}`} model={state.model} models={state.models} native={!!state.piOwnsDefault} disabled={!connected || !composerAvailable || state.busy || !!state.backgroundRun || state.modelChanging || state.threadChanging || pending || uploading || state.modelSource === 'environment'} apply={(model, makeDefault) => command('set_model', model, undefined, makeDefault)} /><small>{state.modelChanging ? 'Switching…' : state.modelSource === 'environment' ? 'Locked by environment override' : state.piOwnsDefault ? 'Apply changes only this chat unless you also set the Pi default' : state.modelSource === 'saved' ? 'Saved for this thread · choosing a model also sets the new-chat default' : 'Pi default · choosing a model saves it for this chat and future new chats'}</small></section>}
       {state?.sessionSharingWarning && <details><summary>Shared session info</summary><p>{state.sessionSharingWarning}</p></details>}
       <p className="controls-note">One workspace · last 200 messages in this thread</p>
-      </section>
+      </section>}
       {state?.movedTo && <div className="takeover-moved" role="status">Thread moved to slot {state.movedTo.slot}. {state.movedTo.url && <a href={state.movedTo.url}>Open on slot {state.movedTo.slot}</a>}</div>}
       <TakeoverPanel error={takeoverError || takeovers.problem} pendingAction={pending ? sent.current?.type : undefined}
         checkTarget={takeoverTarget.current ?? takeovers.outgoing?.threadId ?? lockedThreadId}
@@ -549,6 +554,17 @@ function App() {
         open={r => takeoverCommand('takeover_open', r.threadId, r.id)}
         inspect={id => { setTab('chat'); setAttentionTarget(id); }} notify={attention.notifyTakeover} />
       <section className="chat-pane" hidden={tab !== 'chat'}>
+      {!state ? <p className="notice" role="status">{error || (activeThread.current ? 'Opening thread…' : 'Loading threads…')}</p> : home ? <main className="thread-home">
+        <div className="controls-heading"><h2>Threads</h2>
+          <button type="button" disabled={!connected || pending} onClick={() => command('new_thread')}>New thread</button>
+        </div>
+        {!connected ? <p role="status">Reconnecting…</p> : pending && <p role="status">{sent.current?.type === 'new_thread' ? 'Starting a new thread…' : 'Opening thread…'}</p>}
+        {state.sessionSharingWarning && <p className="notice">{state.sessionSharingWarning}</p>}
+        {state.notice && <p className="notice">{state.notice}</p>}
+        {error && <p role="alert" className="error">{error}</p>}
+        {unsaved && !state.threads.some(t => t.id === unsaved) && <button className="secondary" disabled={!connected || pending} onClick={() => command('switch_thread', undefined, unsaved)}>Resume unsaved thread</button>}
+        <ThreadSearch showRecent threads={state.threads} unread={unread} disabled={!connected || pending} select={id => command('switch_thread', undefined, id)} />
+      </main> : <>
       {!mobile && contextBar}
       {state && usageThread === state.threadId && <section className="token-usage" aria-label="Usage details"><OpenAIQuotaPanel key={state.threadId} /><div>Context window: {state.contextUsage ? `${state.contextUsage.tokens?.toLocaleString() ?? 'Unknown'} / ${state.contextUsage.contextWindow.toLocaleString()} tokens` : 'Not reported'}</div>{state.usage ? <table><caption>Token usage · {state.usage.calls} model {state.usage.calls === 1 ? 'call' : 'calls'}</caption><thead><tr><th>Metric</th><th>Conversation</th><th>Last call</th></tr></thead><tbody>
         <tr><th>Input tokens cached</th><td>{cachedShare(state.usage.total)}</td><td>{cachedShare(state.usage.last)}</td></tr>
@@ -588,6 +604,7 @@ function App() {
         e.preventDefault();
         if (!e.repeat && canSend) e.currentTarget.form?.requestSubmit();
       }} aria-label="Message" aria-keyshortcuts="Control+Enter Meta+Enter" title="Focus message: Ctrl+Enter / ⌘+Enter" placeholder="Message pi…" value={draft} maxLength={32000} onChange={e => { inputHistory.reset(); setDrafts(current => ({ ...current, [state?.threadId ?? '']: e.target.value })); }} readOnly={composerReadOnly} rows={1} /><div className="actions">{(state?.busy || state?.backgroundRun) ? <button key="stop" type="button" disabled={!connected || pending || state?.backgroundRun?.stopping} onClick={() => command('stop')}>{state?.backgroundRun?.stopping ? 'Stopping…' : 'Stop'}</button> : <button key="send" type="submit" aria-label="Send" disabled={!canSend}>{mobile ? '↑' : 'Send'}</button>}</div></form></footer>
+      </>}
       </section>
       {terminalOpened && <Suspense fallback={<p hidden={tab !== 'terminal'}>Opening terminal…</p>}><TerminalPane visible={tab === 'terminal'} /></Suspense>}
       {commandPreview && tab === 'preview' && <CommandPreview key={commandPreview} runId={commandPreview} close={clearJobDestination} />}

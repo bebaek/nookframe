@@ -14,7 +14,7 @@ import { createApp } from '../server/http.js';
 import { ModelOperations, newThreadModel } from '../server/model-operations.js';
 import { persistSession } from './session-fixture.js';
 
-for (const native of [false, true]) test(`blank ${native ? 'native' : 'managed'} chat: eager initialization, model picker, photos and deep links`, { timeout: 30000 }, async () => {
+for (const native of [false, true]) test(`blank ${native ? 'native' : 'managed'} chat: thread homepage, explicit initialization, model picker, photos and deep links`, { timeout: 30000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'nookframe-blank-browser-'));
   const settings = join(dir, 'settings.json');
   if (native) await writeFile(settings, JSON.stringify({ defaultProvider: 'test', defaultModel: 'fixture' }));
@@ -63,6 +63,12 @@ for (const native of [false, true]) test(`blank ${native ? 'native' : 'managed'}
     await page.getByLabel('Access token').fill(token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
     await page.getByText('Ready', { exact: true }).waitFor();
+    const recent = page.getByRole('list', { name: 'Recent threads' });
+    await recent.getByText('Existing conversation').waitFor();
+    assert.equal(agents, 0, 'the homepage starts no agents');
+    await page.reload(); await recent.waitFor();
+    assert.equal(agents, 0, 'refreshing the list starts no agents');
+    await page.getByRole('button', { name: 'New thread', exact: true }).click();
     const usage = page.getByRole('button', { name: /^Usage/ });
     await usage.click();
     const quotaPanel = page.getByRole('region', { name: 'OpenAI Codex quota' });
@@ -148,6 +154,18 @@ for (const native of [false, true]) test(`blank ${native ? 'native' : 'managed'}
     await page.getByText('Ready', { exact: true }).waitFor();
     assert.equal(await page.locator('#thread').inputValue(), existing);
     assert.equal(prompts, 2);
+    await composer.fill('Draft for existing');
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.getByRole('button', { name: 'Back to threads' }).click();
+    await recent.waitFor();
+    assert.equal(new URL(page.url()).hash, '');
+    assert.equal(agents, 3);
+    await page.getByLabel('Search threads').fill('Existing');
+    await page.getByRole('button', { name: /Existing conversation/ }).click();
+    await composer.waitFor();
+    assert.equal(await composer.inputValue(), 'Draft for existing');
+    assert.equal(new URL(page.url()).hash, `#thread=${encodeURIComponent(existing)}`);
+    assert.equal(agents, 3, 'resuming a thread does not allocate a blank agent');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); await app.close(); await pool.close(); await rm(dir, { recursive: true, force: true }); }
 });

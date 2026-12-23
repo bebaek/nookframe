@@ -131,12 +131,13 @@ test('mobile threads: real RPC histories, tab-local selection, URL reload, per-t
     await selected(a, second);
     a.once('dialog', dialog => void dialog.accept());
     await a.getByRole('button', { name: 'Delete thread', exact: true }).click();
-    await selected(a, ''); await selected(b, '');
-    assert.equal(await a.locator('#thread option').count(), 2, 'one saved thread plus placeholder');
+    for (const page of [a, b]) await page.getByRole('list', { name: 'Recent threads' }).waitFor();
+    assert.equal(await a.getByRole('listitem').count(), 1, 'one saved thread');
     assert.equal(await b.locator('article.message').count(), 0);
     assert.equal((await store.list()).some(thread => thread.id === second), false);
     await a.getByRole('button', { name: 'New thread', exact: true }).click();
     await a.waitForFunction(() => location.hash.startsWith('#thread='));
+    await a.getByRole('button', { name: 'Thread & model', exact: true }).click();
     const fresh = await a.getByLabel('Thread', { exact: true }).inputValue();
     // Large catalogs stay bounded without changing the active conversation.
     for (let index = 0; index < 44; index++) seed(`paged-${index}`, `Paged conversation ${index}`);

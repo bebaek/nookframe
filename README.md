@@ -381,15 +381,15 @@ The worker does not intercept requests or cache pages. Permission is requested
 only after clicking Enable. OS focus policies may prevent raising a window.
 There is no separate approval-needed or stalled-run detection yet.
 
-Inside **Chat → Thread**, use **Thread** to resume a conversation or **New thread** for a blank one.
-**Search threads**, above the selector, immediately filters titles and searches saved
+The homepage lists recent threads without starting an agent. Select a conversation
+or choose **New thread**. Use **← Threads** to return without stopping active work.
+**Search threads** on the homepage and in **Chat → Thread** filters titles and searches saved
 user/assistant message text after a short typing pause. Searches are case-insensitive;
 all words must match, and double quotes group an exact phrase. Up to 50 matching
 threads appear with excerpts; click a result to open it. Search uses Pi's session
 loader over the same accessible threads, without an index or changes to session files.
 Tool output and attachments are not searched.
-Fresh visits without a thread link and **New thread** both open a new Pi agent
-without sending a prompt. The model picker shows that agent’s active model and
+**New thread** starts a Pi agent without sending a prompt. The model picker shows that agent’s active model and
 available choices, just as it does for an existing thread. The URL immediately
 includes `#thread=…` so reloading reopens the selection. Opening a new thread
 does not stop work in the previous one. Pi writes the session file at the first
