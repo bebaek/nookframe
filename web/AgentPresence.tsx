@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { PresenceView } from '../shared/agent-presence';
 
-export function AgentPresence({ threadId, mobile = false }: { threadId?: string; mobile?: boolean }) {
+export function AgentPresence({ threadId, mobile = false, runStatus = '' }: { threadId?: string; mobile?: boolean; runStatus?: string }) {
   const [view, setView] = useState<PresenceView>();
   const [error, setError] = useState(false);
   const [disabled, setDisabled] = useState(false);
@@ -25,7 +25,9 @@ export function AgentPresence({ threadId, mobile = false }: { threadId?: string;
     return () => { controller.abort(); clearTimeout(timer); };
   }, []);
   const uncertain = error || view?.partial || !!view?.conflicts.length;
-  if (disabled || (mobile && !uncertain && !view?.runs.length)) return null;
+  if (disabled || (mobile && !uncertain && !view?.runs.length)) {
+    return mobile && runStatus ? <span role="status" className="badge online">{runStatus}</span> : null;
+  }
   const label = `Active runs${view ? ` (${view.runs.length})` : ' — loading…'}`;
   const warnings = <>
     {!!view?.conflicts.length && <p role="alert" className="error">Resource claim conflicts: {view.conflicts.length}. Pause overlapping work and review active runs.</p>}
@@ -44,9 +46,18 @@ export function AgentPresence({ threadId, mobile = false }: { threadId?: string;
         {view.conflicts.filter(conflict => conflict.runIds.includes(run.id)).map((conflict, i) => <p className="error" key={i}>Overlaps run {conflict.runIds.find(id => id !== run.id)?.slice(0, 8)}: {conflict.claims.map(claim => claim.value).join(' ↔ ')}{conflict.stale ? ' (stale claim; inspect before proceeding)' : ''}</p>)}
       </article>)}
   </>;
-  if (mobile) return <section className="presence-chip" aria-label="Agent presence">
-    <button type="button" className="secondary" popoverTarget="active-runs">{view?.conflicts.length ? 'Claim conflict' : uncertain ? 'Check runs' : view?.runs.some(run => run.stale) ? label : `${view?.runs.length} running`}</button>
-    <div id="active-runs" className="agent-presence" popover="auto"><strong>{label}</strong>{warnings}{runs}</div>
-  </section>;
+  if (mobile) {
+    const warning = view?.conflicts.length ? 'Claim conflict' : uncertain || view?.runs.some(run => run.stale) ? 'Check runs' : '';
+    const count = view?.runs.length ?? 0;
+    const activity = runStatus ? `${runStatus}${count > 1 ? ` · ${count}` : ''}` : `${count} running`;
+    return <section className="presence-chip" aria-label="Agent presence">
+      <button type="button" aria-label={warning || activity} popoverTarget="active-runs">
+        <span role="status" className={`badge ${warning ? 'run-warning' : 'online'}`}>{warning || activity}</span>
+      </button>
+      <div id="active-runs" className="agent-presence" popover="auto"><strong>{label}</strong>
+        {runStatus && <p>This thread: {runStatus}</p>}{warnings}{runs}
+      </div>
+    </section>;
+  }
   return <section className="agent-presence" aria-label="Agent presence">{warnings}<details><summary>{label}</summary>{runs}</details></section>;
 }

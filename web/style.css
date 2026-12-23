@@ -94,7 +94,11 @@ header:has(.tabs) > .badge { margin-left: 0; }
 header:has(.view-picker) h1 { display: none; }
 .view-picker { margin-right: auto; min-width: 0; min-height: 44px; font: inherit; font-weight: 600; color: inherit; background: #101419; border: none; }
 header:has(.view-picker) > .badge { margin-left: 0; }
-.presence-chip button { padding-inline: 8px; }
+.presence-chip { flex: none; }
+.presence-chip button { display: flex; align-items: center; padding: 0; background: transparent; color: inherit; }
+.presence-chip .badge { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.presence-chip .badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.presence-chip .run-warning { background: #463520; color: #ffd494; }
 #active-runs { margin: max(56px, env(safe-area-inset-top)) auto auto; width: min(92vw, 420px); max-height: 60dvh; overflow: auto; padding: 12px; border: 1px solid #46576a; border-radius: 10px; background: #18212c; color: inherit; }
 @media (max-width: 600px) {
   footer form { background: #171e26; border: 1px solid #3a495a; border-radius: 12px; padding: 3px; column-gap: 3px; }
