@@ -45,7 +45,7 @@ test('mobile threads: real RPC histories, tab-local selection, URL reload, per-t
   try {
     await workspace.initialize();
     app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true });
+    const context = await browser.newContext({ viewport: { width: 1024, height: 844 } });
     context.setDefaultTimeout(10000);
     const a = await context.newPage(), b = await context.newPage();
     const errors: string[] = [];
@@ -121,14 +121,23 @@ test('mobile threads: real RPC histories, tab-local selection, URL reload, per-t
     await a.getByLabel('Thread', { exact: true }).selectOption(second);
     await a.getByRole('button', { name: 'Close controls', exact: true }).click();
     await selected(a, second);
+    await a.setViewportSize({ width: 360, height: 800 });
+    await a.getByRole('button', { name: 'Conversation options' }).waitFor();
     await a.getByText('Reply to Second conversation · searchable rollback details', { exact: true }).waitFor();
     assert.equal(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await mkdir('.local', { recursive: true });
     await a.screenshot({ path: '.local/threads-mobile-smoke.png', fullPage: false });
-    await a.getByRole('button', { name: 'Thread & model', exact: true }).click();
+    const header = a.locator('header');
+    assert.equal(await header.getByRole('button', { name: 'Back to threads' }).innerText(), '←');
+    const options = header.getByRole('button', { name: 'Conversation options' });
+    assert.equal(await options.innerText(), '⋮');
+    await options.click();
+    assert.equal(await a.locator('#thread, #thread-search').count(), 0);
+    assert.equal(await a.getByRole('button', { name: 'New thread', exact: true }).count(), 0);
+    await a.getByRole('button', { name: /^Usage/ }).waitFor();
     a.once('dialog', dialog => void dialog.dismiss());
     await a.getByRole('button', { name: 'Delete thread', exact: true }).click();
-    await selected(a, second);
+    assert.equal(new URL(a.url()).hash, `#thread=${encodeURIComponent(second)}`);
     a.once('dialog', dialog => void dialog.accept());
     await a.getByRole('button', { name: 'Delete thread', exact: true }).click();
     for (const page of [a, b]) await page.getByRole('list', { name: 'Recent threads' }).waitFor();
@@ -137,6 +146,7 @@ test('mobile threads: real RPC histories, tab-local selection, URL reload, per-t
     assert.equal((await store.list()).some(thread => thread.id === second), false);
     await a.getByRole('button', { name: 'New thread', exact: true }).click();
     await a.waitForFunction(() => location.hash.startsWith('#thread='));
+    await a.setViewportSize({ width: 1024, height: 844 });
     await a.getByRole('button', { name: 'Thread & model', exact: true }).click();
     const fresh = await a.getByLabel('Thread', { exact: true }).inputValue();
     // Large catalogs stay bounded without changing the active conversation.

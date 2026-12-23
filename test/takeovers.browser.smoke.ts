@@ -118,7 +118,7 @@ test('cross-slot takeover: focused owner approval, denial, timer, explicit force
     await request();
     await modal.waitFor();
     await modal.getByRole('button', { name: 'Allow takeover', exact: true }).click();
-    await b.waitForFunction(id => (document.querySelector('#thread') as HTMLSelectElement)?.value === id, first).catch(async error => {
+    await b.waitForFunction(id => location.hash === `#thread=${encodeURIComponent(id)}` && document.querySelector('footer textarea'), first).catch(async error => {
       console.log({ stops, requesterPanel: await panel.innerText(), ownerPanel: await a.getByRole('region', { name: 'Thread takeover' }).innerText() });
       throw error;
     });
@@ -144,7 +144,7 @@ test('cross-slot takeover: focused owner approval, denial, timer, explicit force
     assert.equal(stops, 1, 'dismissing confirmation never authorizes force');
     a.once('dialog', dialog => void dialog.accept());
     await a.getByRole('button', { name: 'Take over anyway', exact: true }).click();
-    await a.waitForFunction(id => (document.querySelector('#thread') as HTMLSelectElement)?.value === id, first);
+    await a.waitForFunction(id => location.hash === `#thread=${encodeURIComponent(id)}` && document.querySelector('footer textarea'), first);
     await b.getByRole('link', { name: /Open on slot/ }).waitFor();
     assert.equal(stops, 2);
     assert.deepEqual(errors, []);

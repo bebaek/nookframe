@@ -474,8 +474,11 @@ function App() {
     return () => window.removeEventListener('hashchange', openDestination);
   }, [signedIn, checkingAuth]);
 
-  const backToThreads = state?.threadId && <button type="button" className="secondary back-threads" aria-label="Back to threads" disabled={!connected || pending || uploading || state.threadChanging} onClick={() => command('draft_thread')}>← Threads</button>;
-  const threadButton = <button type="button" className="secondary" popoverTarget="chat-controls" aria-label="Thread & model" title="Thread & model">Thread</button>;
+  // Legacy single-workspace servers have no thread-list destination.
+  const mobileConversation = mobile && state?.threadListOnly === false;
+  const controlsLabel = mobileConversation ? 'Conversation options' : 'Thread & model';
+  const backToThreads = state?.threadId && (!mobile || mobileConversation) && <button type="button" className="secondary back-threads" aria-label="Back to threads" disabled={!connected || pending || uploading || state.threadChanging} onClick={() => command('draft_thread')}>{mobile ? '←' : '← Threads'}</button>;
+  const threadButton = <button type="button" className="secondary conversation-options" popoverTarget="chat-controls" aria-label={controlsLabel} title={controlsLabel}>{mobile ? '⋮' : 'Thread'}</button>;
   const contextBar = <div className="conversation-context" title={state?.model}>{!mobile && backToThreads}<span className="conversation-title">{threadTitle || (state?.threadId ? 'New thread (unsaved)' : 'Chat')}</span><span>{state?.model.split('/').at(-1)}</span>{!mobile && threadButton}
     <button type="button" className="secondary tool-visibility" onClick={() => {
       scroll.preserveMessage();
@@ -490,6 +493,7 @@ function App() {
 
   return <div className={`app${reading.hidden ? ' mobile-reading' : ''}`}>
     <header><h1><span>Nookframe</span></h1>
+      {signedIn && mobile && tab === 'chat' && backToThreads}
       {signedIn && mobile && <select ref={viewPicker} className="view-picker" aria-label="Workspace view" value={tab} onChange={event => {
         const view = event.target.value as typeof tab;
         if (view === 'chat') clearJobDestination();
@@ -504,7 +508,7 @@ function App() {
       </nav>}
       {signedIn && mobile && <AgentPresence mobile threadId={state?.threadId} />}
       <span role="status" className={connected ? `badge online${mobile && !runStatus ? ' visually-hidden' : ''}` : 'badge'}>{connected ? runStatus || 'Ready' : signedIn ? 'Connecting…' : 'Locked'}</span>
-      {signedIn && mobile && tab === 'chat' && !home && <>{backToThreads}{threadButton}</>}
+      {signedIn && mobile && tab === 'chat' && state && !home && threadButton}
     </header>
     {checkingAuth ? <main className="login"><p>Checking sign-in…</p>{error && <p role="status">{error}</p>}</main> : !signedIn ? <main className="login"><h2>Open your workspace</h2><p>This grants access to a shell and all files inside your container.</p><form onSubmit={event => { event.preventDefault(); void authenticate('login'); }}><label htmlFor="token">Access token</label><input id="token" type="password" autoComplete="current-password" value={token} onChange={e => setToken(e.target.value)} required /><button disabled={authPending}>Connect</button></form><small>Stay signed in on this browser for 30 days, including after redeployments. Use only trusted devices; cookies are required. The access token is not saved in browser storage.</small>{error && <p role="alert">{error}</p>}</main> : <>
       <main id="settings-pane" className="settings-pane" hidden={tab !== 'settings'} aria-label="Settings">
@@ -524,21 +528,21 @@ function App() {
       {clientContext.settings}
       <button type="button" className="secondary sign-out" disabled={authPending} onClick={() => void authenticate('logout')}>Sign out</button>
       </main>
-      {!home && <section id="chat-controls" popover="auto" aria-label="Thread and model" className="chat-controls">
-      <div className="controls-heading"><h2>Thread &amp; model</h2><button type="button" className="secondary" aria-label="Close controls" popoverTarget="chat-controls" popoverTargetAction="hide">×</button></div>
+      {!home && <section id="chat-controls" popover="auto" aria-label={controlsLabel} className="chat-controls">
+      <div className="controls-heading"><h2>{controlsLabel}</h2><button type="button" className="secondary" aria-label="Close controls" popoverTarget="chat-controls" popoverTargetAction="hide">×</button></div>
       {mobile && contextBar}
-      {state && <section className="thread-picker">
-        <ThreadSearch threads={state.threads} disabled={!connected || pending || uploading || state.threadChanging} select={id => command('switch_thread', undefined, id)} />
+      {state && <section className={mobileConversation ? 'conversation-actions' : 'thread-picker'}>
+        {!mobileConversation && <><ThreadSearch threads={state.threads} disabled={!connected || pending || uploading || state.threadChanging} select={id => command('switch_thread', undefined, id)} />
         <ThreadSelect threads={state.threads} selected={state.threadId} unread={unread}
           disabled={!connected || pending || uploading || state.threadChanging} select={id => command('switch_thread', undefined, id)} />
-        <button type="button" disabled={!connected || pending || uploading} onClick={() => command('new_thread')}>New thread</button>
+        <button type="button" disabled={!connected || pending || uploading} onClick={() => command('new_thread')}>New thread</button></>}
         <button type="button" disabled={!connected || pending || uploading || !state.available || !state.threadId || state.busy || !!state.backgroundRun || state.modelChanging || state.threadChanging} onClick={() => {
           const title = state.threads.find(thread => thread.id === state.threadId)?.title || 'this thread';
           if (window.confirm(`Permanently delete “${title}”? This removes its saved conversation, not shared workspace files. This cannot be undone.`)) command('delete_thread', undefined, state.threadId);
         }}>Delete thread</button>
         <button type="button" disabled={!connected || pending || renaming || !state.available || !threadTitle || state.busy || !!state.backgroundRun || state.modelChanging || state.threadChanging} onClick={() => void renameThread(state.threadId, threadTitle!)}>{renaming ? 'Renaming…' : 'Rename thread'}</button>
         <button type="button" disabled={!connected || pending || uploading || !state.available || !state.threadId || state.busy || !!state.backgroundRun || state.modelChanging || state.threadChanging} onClick={() => command('release_thread')} title="Stops this idle agent so another slot can open the conversation. Saved messages are kept.">{pending && sent.current?.type === 'release_thread' ? 'Releasing…' : 'Release thread'}</button>
-        <small>{state.threadChanging ? 'Switching…' : 'Selected in this tab only · other threads keep running · same files'}</small>
+        {!mobileConversation && <small>{state.threadChanging ? 'Switching…' : 'Selected in this tab only · other threads keep running · same files'}</small>}
       </section>}
       {state && <section className="model-picker"><label htmlFor="model">Model</label><ModelPicker key={`${state.threadId}:${state.model}`} model={state.model} models={state.models} native={!!state.piOwnsDefault} disabled={!connected || !composerAvailable || state.busy || !!state.backgroundRun || state.modelChanging || state.threadChanging || pending || uploading || state.modelSource === 'environment'} apply={(model, makeDefault) => command('set_model', model, undefined, makeDefault)} /><small>{state.modelChanging ? 'Switching…' : state.modelSource === 'environment' ? 'Locked by environment override' : state.piOwnsDefault ? 'Apply changes only this chat unless you also set the Pi default' : state.modelSource === 'saved' ? 'Saved for this thread · choosing a model also sets the new-chat default' : 'Pi default · choosing a model saves it for this chat and future new chats'}</small></section>}
       {state?.sessionSharingWarning && <details><summary>Shared session info</summary><p>{state.sessionSharingWarning}</p></details>}
