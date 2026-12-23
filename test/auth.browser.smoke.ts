@@ -51,6 +51,20 @@ test('browser login survives page reload and server replacement; logout locks al
     await a.getByLabel('Access token').fill(token); await a.getByRole('button', { name: 'Connect', exact: true }).click();
     await a.getByText('Ready', { exact: true }).waitFor();
     await app.close(); app = createApp(workspace, { ...config, token: 'rotated-access-token-'.repeat(4) }); await listen();
-    await a.reload(); await a.getByLabel('Access token').waitFor();
+    await a.getByLabel('Access token').waitFor();
+
+    // Local access issues a new cookie on the session check, even after rotation.
+    await app.close(); app = createApp(workspace, { ...config, localAccess: true }); await listen();
+    await a.reload(); await a.getByText('Ready', { exact: true }).waitFor();
+    await a.locator('footer textarea').fill('unsent draft');
+    const previous = (await context.cookies())[0].value;
+    const refreshed = a.waitForResponse(`${origin}/auth/session`);
+    await app.close();
+    app = createApp(workspace, { ...config, localAccess: true, token: 'new-local-token-'.repeat(4) }); await listen();
+    await refreshed;
+    await a.getByText('Ready', { exact: true }).waitFor();
+    assert.notEqual((await context.cookies())[0].value, previous);
+    assert.equal(await a.locator('footer textarea').inputValue(), 'unsent draft');
+    assert.equal(await a.getByLabel('Access token').count(), 0);
   } finally { await browser.close(); await app.close(); await workspace.close(); await rm(dir, { recursive: true, force: true }); }
 });
