@@ -48,6 +48,7 @@ function App() {
   const [token, setToken] = useState('');
   const [signedIn, setSignedIn] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const retriedSession = useRef(false);
   const [authPending, setAuthPending] = useState(false);
   const [connected, setConnected] = useState(false);
   const [state, setState] = useState<Snapshot>();
@@ -223,6 +224,7 @@ function App() {
   }
 
   useEffect(() => {
+    if (!checkingAuth) return;
     let disposed = false;
     let retry: ReturnType<typeof setTimeout>;
     const controller = new AbortController();
@@ -231,14 +233,17 @@ function App() {
         const response = await fetch('/auth/session', { signal: controller.signal });
         if (!response.ok) throw new Error();
         const session = await response.json();
-        if (!disposed) { setSignedIn(session.authenticated === true); setCheckingAuth(false); setError(''); }
+        if (disposed) return;
+        if (session.authenticated === true) setSignedIn(true);
+        else if (retriedSession.current) lock();
+        setCheckingAuth(false); setError('');
       } catch {
         if (!disposed) { setError('Waiting for the workspace to reconnect…'); retry = setTimeout(check, 2000); }
       }
     }
     void check();
     return () => { disposed = true; controller.abort(); clearTimeout(retry); };
-  }, []);
+  }, [checkingAuth]);
 
   async function authenticate(action: 'login' | 'logout') {
     setAuthPending(true); setError('');
@@ -294,6 +299,7 @@ function App() {
           }
           setLockedThreadId(current => (message.selected && !!message.state.threadId) || current === message.state.threadId ? undefined : current);
           trackThreads(message.state.threads, activeThread.current);
+          retriedSession.current = false;
           setConnected(true); delay = 1000;
           setState(sent.current?.type === 'release_thread' && !message.state.threadId ? { ...message.state, notice: 'Thread released. You can open it on another slot now.' } : message.state);
         } else if (message.type === 'takeovers') {
@@ -328,7 +334,15 @@ function App() {
           setError('Connection lost before acknowledgement. Check history and the active model before retrying; any draft was kept.');
           sent.current = null; setPending(false);
         }
-        if (event.code === 1008) { setError(event.reason || 'Authentication failed'); lock(); return; }
+        if (event.code === 1008) {
+          // Local access can bootstrap a replacement cookie after a restart.
+          // Retry once per successful connection so blocked cookies cannot loop.
+          if (event.reason === 'Signed out' || retriedSession.current) {
+            setError(event.reason || 'Authentication failed'); lock(); return;
+          }
+          retriedSession.current = true;
+          setSignedIn(false); setCheckingAuth(true); return;
+        }
         retry = setTimeout(connect, delay);
         delay = Math.min(delay * 2, 15000);
       };
