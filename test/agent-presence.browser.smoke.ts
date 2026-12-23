@@ -19,6 +19,7 @@ test('browser shows cross-run conflicts, stale warnings, and escaped summaries',
   b.publish('Second run', [{ kind: 'resource', value: 'deploy:main' }]);
   now += PRESENCE_STALE_MS; a.heartbeat();
   const workspace = new Workspace({ onEvent() { return () => {}; }, async stop() {} } as unknown as Agent, join(dir, 'state'));
+  Object.assign(workspace.state, { threadId: 'a', threadListOnly: false, busy: true });
   const { createServer } = await import('node:net');
   const reservation = createServer(); reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening');
   const address = reservation.address(); assert.ok(address && typeof address !== 'string');
@@ -29,6 +30,7 @@ test('browser shows cross-run conflicts, stale warnings, and escaped summaries',
   try {
     app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(9000);
     await page.goto(origin);
     assert.equal(await page.getByRole('region', { name: 'Agent presence' }).count(), 0);
     await page.getByLabel('Access token').fill(token); await page.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -41,6 +43,18 @@ test('browser shows cross-run conflicts, stale warnings, and escaped summaries',
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     b.close(); await panel.getByText('Active runs (1)', { exact: true }).waitFor();
     assert.equal(await panel.getByRole('alert').count(), 0);
+    await page.keyboard.press('Escape');
+    const working = panel.getByRole('button', { name: 'Working', exact: true });
+    await working.waitFor();
+    for (const width of [320, 360, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const header = page.locator('header');
+      assert.equal(await header.getByRole('status').count(), 1);
+      assert.ok(await header.evaluate(el => el.clientHeight <= 56 && el.scrollWidth <= el.clientWidth));
+      assert.ok(await working.locator('.badge').evaluate(el => el.scrollWidth <= el.clientWidth));
+    }
+    await working.click();
+    await panel.getByText('This thread: Working').waitFor();
     await page.route('**/agent-presence', route => route.fulfill({ status: 503, body: '' }));
     await panel.getByText('Agent presence unavailable', { exact: false }).waitFor();
     await page.getByLabel('Workspace view', { exact: true }).selectOption('settings');

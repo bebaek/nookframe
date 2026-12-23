@@ -545,8 +545,8 @@ function App() {
         <button ref={previewTab} id="html-preview-tab" type="button" role="tab" aria-selected={tab === 'preview'} aria-controls="html-preview-pane" onClick={() => setTab('preview')}>Preview</button>
         <button type="button" role="tab" aria-selected={tab === 'settings'} aria-controls="settings-pane" onClick={() => setTab('settings')}>Settings</button>
       </nav>}
-      {signedIn && mobile && <AgentPresence mobile threadId={state?.threadId} />}
-      <span role="status" className={connected ? `badge online${mobile && !runStatus ? ' visually-hidden' : ''}` : 'badge'}>{connected ? runStatus || 'Ready' : signedIn ? 'Connecting…' : 'Locked'}</span>
+      {signedIn && mobile && <AgentPresence mobile threadId={state?.threadId} runStatus={connected ? runStatus : ''} />}
+      {(!mobile || !connected || !runStatus) && <span role="status" className={connected ? `badge online${mobile ? ' visually-hidden' : ''}` : 'badge'}>{connected ? runStatus || 'Ready' : signedIn ? 'Connecting…' : 'Locked'}</span>}
       {signedIn && mobile && tab === 'chat' && state && !home && threadButton}
     </header>
     {checkingAuth ? <main className="login"><p>Checking sign-in…</p>{error && <p role="status">{error}</p>}</main> : !signedIn ? <main className="login"><h2>Open your workspace</h2><p>This grants access to a shell and all files inside your container.</p><form onSubmit={event => { event.preventDefault(); void authenticate('login'); }}><label htmlFor="token">Access token</label><input id="token" type="password" autoComplete="current-password" value={token} onChange={e => setToken(e.target.value)} required /><button disabled={authPending}>Connect</button></form><small>Stay signed in on this browser for 30 days, including after redeployments. Use only trusted devices; cookies are required. The access token is not saved in browser storage.</small>{error && <p role="alert">{error}</p>}</main> : <>
