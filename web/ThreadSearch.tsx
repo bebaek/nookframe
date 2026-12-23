@@ -3,7 +3,8 @@ import type { ThreadChoice } from '../shared/protocol';
 
 type Match = ThreadChoice & { excerpt?: string };
 
-export function ThreadSearch({ threads, disabled, select, unread, showRecent = false }: {
+export function ThreadSearch({ threads, disabled, select, unread, showRecent = false, lastViewed }: {
+  lastViewed?: string;
   unread?: ReadonlySet<string>; showRecent?: boolean;
   threads: ThreadChoice[]; disabled: boolean; select: (id: string) => void;
 }) {
@@ -39,10 +40,10 @@ export function ThreadSearch({ threads, disabled, select, unread, showRecent = f
       disabled={disabled} onChange={event => setQuery(event.target.value)} />
     {(term || showRecent) && <>
       {term ? <small role="status">{error || (result?.query === term ? `${matches.length} matching threads${result.truncated ? ' (first 50)' : ''}` : 'Searching messages…')}{!matches.length && result?.query === term ? ' · No matches' : ''}</small> : !matches.length && <p>No saved threads yet.</p>}
-      <ul aria-label={term ? 'Thread search results' : 'Recent threads'}>{matches.map(thread => <li key={thread.id}>
+      <ul aria-label={term ? 'Thread search results' : 'Recent threads'}>{matches.map(thread => <li key={thread.id} className={thread.id === lastViewed ? 'last-viewed' : undefined}>
         <button type="button" disabled={disabled} onClick={() => { select(thread.id); setQuery(''); }}>
           <strong>{unread?.has(thread.id) && <span className="thread-flag">Unread · </span>}{thread.title}</strong>
-          <time dateTime={thread.updatedAt}>{(running?.has(thread.id) ?? thread.busy) && <span className="thread-flag">Running · </span>}{new Date(thread.updatedAt).toLocaleString()}</time>
+          <time dateTime={thread.updatedAt}>{thread.id === lastViewed && <span className="thread-flag">Last viewed · </span>}{(running?.has(thread.id) ?? thread.busy) && <span className="thread-flag">Running · </span>}{new Date(thread.updatedAt).toLocaleString()}</time>
           {thread.excerpt && <span>{thread.excerpt}</span>}
         </button>
       </li>)}</ul>

@@ -70,7 +70,7 @@ export class Workspaces {
       return { ...thread, ...live, ...(state?.backgroundRun ? { backgroundBusy: true } : {}), busy: !!state?.backgroundRun || (state?.busy ?? false) };
     });
     const selection = workspace ? undefined : this.draftModel();
-    return workspace ? { ...workspace.state, piOwnsDefault: this.piOwnsDefault, threads, sessionSharingWarning: this.threads.sessionSharingWarning } : {
+    return workspace ? { ...workspace.state, threadListOnly: false, piOwnsDefault: this.piOwnsDefault, threads, sessionSharingWarning: this.threads.sessionSharingWarning } : {
       sessionSharingWarning: this.threads.sessionSharingWarning,
       piOwnsDefault: this.piOwnsDefault, messages: [], liveText: '', tools: {}, busy: false, available: false,
       model: selection?.model ? `${selection.model.provider}/${selection.model.id}` : '', models: [], modelSource: selection?.source ?? 'pi', modelChanging: false,

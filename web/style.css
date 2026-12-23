@@ -158,10 +158,12 @@ small { color: #9aabbe; font-size: 12px; overflow-wrap: anywhere; }
 .thread-home .thread-search li button { background: #171e26; color: inherit; padding: 14px; }
 .thread-home .thread-search li button:is(:hover, :focus-visible) { background: #243341; }
 .thread-home .thread-flag { color: #a1dfcb; }
-header .back-threads { padding-inline: 6px; font-size: 13px; white-space: nowrap; }
-@media (max-width: 420px) {
-  header:has(.back-threads) > button { padding-inline: 6px; font-size: 13px; }
-}
+.thread-home .last-viewed button { box-shadow: inset 3px 0 #a1dfcb; }
+header button.secondary:is(.back-threads, .conversation-options) { flex: 0 0 44px; padding: 0; font-size: 24px; background: transparent; }
+header button.secondary:is(.back-threads, .conversation-options):active { background: #29333f; }
+.conversation-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-block: 12px; border-bottom: 1px solid #29333f; }
+.conversation-actions button { flex: 1 0 auto; padding: 8px; font-size: 14px; }
+.conversation-actions button:first-child { order: 1; color: #ffc1c1; background: #44292e; }
 .thread-search span { font-weight: normal; font-size: 13px; }
 .thread-pagination { grid-column: 1 / -1; order: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .thread-pagination small { text-align: center; }
