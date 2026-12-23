@@ -64,7 +64,7 @@ test('cross-slot takeover: focused owner approval, denial, timer, explicit force
       await page.goto(`${origin}/#thread=${encodeURIComponent(first)}`);
       await page.getByLabel('Access token').fill(token);
       await page.getByRole('button', { name: 'Connect', exact: true }).click();
-      await page.getByLabel('Thread', { exact: true }).waitFor({ state: 'attached' });
+      await page.getByText('Ready', { exact: true }).waitFor();
     }
     async function request() {
       b.once('dialog', dialog => void dialog.accept());

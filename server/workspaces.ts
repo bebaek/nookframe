@@ -75,7 +75,7 @@ export class Workspaces {
       piOwnsDefault: this.piOwnsDefault, messages: [], liveText: '', tools: {}, busy: false, available: false,
       model: selection?.model ? `${selection.model.provider}/${selection.model.id}` : '', models: [], modelSource: selection?.source ?? 'pi', modelChanging: false,
       notice: 'Choose a thread or create a new one. Threads share files, not running agents.',
-      threadId: '', threads, threadChanging: false,
+      threadListOnly: true, threadId: '', threads, threadChanging: false,
     };
   }
   operationWorkspace(id: string): Workspace {

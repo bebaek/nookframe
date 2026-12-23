@@ -99,17 +99,16 @@ test('background thread: two viewers, Stop, confirmed shutdown and same-thread c
     await b.getByRole('button', { name: 'Thread & model', exact: true }).click();
     await b.getByRole('button', { name: 'Release thread', exact: true }).click();
     await b.getByText('Thread released. You can open it on another slot now.', { exact: true }).waitFor();
-    assert.equal(await b.getByLabel('Thread', { exact: true }).inputValue(), '');
+    const recent = b.getByRole('list', { name: 'Recent threads' });
+    await recent.waitFor();
     assert.equal(new URL(b.url()).hash, '');
     await b.reload();
     await b.getByText('Ready', { exact: true }).waitFor();
-    const fresh = await b.getByLabel('Thread', { exact: true }).inputValue();
-    assert.ok(fresh && fresh !== threadId, 'refresh opens a new chat, not the released thread');
-    assert.deepEqual(profiles, [true, false, false]);
-    await b.getByRole('button', { name: 'Thread & model', exact: true }).click();
-    await b.getByLabel('Thread', { exact: true }).selectOption(threadId);
+    await recent.waitFor();
+    assert.deepEqual(profiles, [true, false], 'refresh starts no agent after release');
+    await recent.getByRole('button').click();
     await b.waitForFunction(id => document.querySelector<HTMLSelectElement>('#thread')?.value === id, threadId);
-    assert.deepEqual(profiles, [true, false, false, false]);
+    assert.deepEqual(profiles, [true, false, false]);
   } finally {
     releaseStops = true; finishStop?.(); await browser.close(); await app.close(); await runner.close(); await pool.close(); await rm(dir, { recursive: true, force: true });
   }

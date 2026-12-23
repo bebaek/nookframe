@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ThreadChoice } from '../shared/protocol';
 
 type Match = ThreadChoice & { excerpt?: string };
 
-export function ThreadSearch({ threads, disabled, select }: {
+export function ThreadSearch({ threads, disabled, select, unread, showRecent = false }: {
+  unread?: ReadonlySet<string>; showRecent?: boolean;
   threads: ThreadChoice[]; disabled: boolean; select: (id: string) => void;
 }) {
   const [query, setQuery] = useState('');
@@ -29,16 +30,19 @@ export function ThreadSearch({ threads, disabled, select }: {
     }, 300);
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [term, disabled]);
-  const matches: Match[] = result?.query === term ? result.threads : threads.filter(thread => thread.title.toLowerCase().includes(term.toLowerCase()));
+  const recent = useMemo(() => showRecent ? [...threads].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) : [], [threads, showRecent]);
+  const matches: Match[] = !term ? recent : result?.query === term ? result.threads : threads.filter(thread => thread.title.toLowerCase().includes(term.toLowerCase()));
+  const running = useMemo(() => term ? new Set(threads.filter(t => t.busy).map(t => t.id)) : undefined, [threads, term]);
   return <div className="thread-search">
     <label htmlFor="thread-search">Search threads</label>
     <input id="thread-search" type="search" maxLength={256} placeholder="Titles and messages…" value={query}
       disabled={disabled} onChange={event => setQuery(event.target.value)} />
-    {term && <>
-      <small role="status">{error || (result?.query === term ? `${matches.length} matching threads${result.truncated ? ' (first 50)' : ''}` : 'Searching messages…')}{!matches.length && result?.query === term ? ' · No matches' : ''}</small>
-      <ul aria-label="Thread search results">{matches.map(thread => <li key={thread.id}>
+    {(term || showRecent) && <>
+      {term ? <small role="status">{error || (result?.query === term ? `${matches.length} matching threads${result.truncated ? ' (first 50)' : ''}` : 'Searching messages…')}{!matches.length && result?.query === term ? ' · No matches' : ''}</small> : !matches.length && <p>No saved threads yet.</p>}
+      <ul aria-label={term ? 'Thread search results' : 'Recent threads'}>{matches.map(thread => <li key={thread.id}>
         <button type="button" disabled={disabled} onClick={() => { select(thread.id); setQuery(''); }}>
-          <strong>{thread.title}</strong><time>{new Date(thread.updatedAt).toLocaleString()}</time>
+          <strong>{unread?.has(thread.id) && <span className="thread-flag">Unread · </span>}{thread.title}</strong>
+          <time dateTime={thread.updatedAt}>{(running?.has(thread.id) ?? thread.busy) && <span className="thread-flag">Running · </span>}{new Date(thread.updatedAt).toLocaleString()}</time>
           {thread.excerpt && <span>{thread.excerpt}</span>}
         </button>
       </li>)}</ul>
