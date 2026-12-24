@@ -517,7 +517,7 @@ function App() {
   const mobileConversation = mobile && state?.threadListOnly === false;
   const controlsLabel = mobileConversation ? 'Conversation options' : 'Thread & model';
   const backToThreads = state?.threadId && (!mobile || mobileConversation) && <button type="button" className="secondary back-threads" aria-label="Back to threads" disabled={!connected || pending || uploading || state.threadChanging} onClick={() => history.state?.nookframeThread ? history.back() : command('draft_thread')}>{mobile ? '←' : '← Threads'}</button>;
-  const threadButton = <button type="button" className="secondary conversation-options" popoverTarget="chat-controls" aria-label={controlsLabel} title={controlsLabel}>{mobile ? '⋮' : 'Thread'}</button>;
+  const threadButton = <button type="button" className="secondary conversation-options" popoverTarget="chat-controls" aria-label={controlsLabel} title={controlsLabel}>⋮</button>;
   const contextBar = <div className="conversation-context" title={state?.model}>{!mobile && backToThreads}<span className="conversation-title">{threadTitle || (state?.threadId ? 'New thread (unsaved)' : 'Chat')}</span><span>{state?.model.split('/').at(-1)}</span>{!mobile && threadButton}
     <button type="button" className="secondary tool-visibility" onClick={() => {
       scroll.preserveMessage();

@@ -63,6 +63,8 @@ test('mobile threads: real RPC histories, tab-local selection, URL reload, per-t
       await page.waitForFunction(id => (document.querySelector('#thread') as HTMLSelectElement)?.value === id, id);
     }
     await login(a); await login(b); await selected(a, first);
+    assert.equal(await a.getByRole('button', { name: 'Back to threads' }).innerText(), '← Threads');
+    assert.equal(await a.getByRole('button', { name: 'Thread & model' }).innerText(), '⋮');
     await a.getByText('Reply to First conversation', { exact: true }).waitFor();
     await a.goBack();
     await a.getByRole('list', { name: 'Recent threads' }).waitFor();
