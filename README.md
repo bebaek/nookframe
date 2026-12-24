@@ -305,7 +305,7 @@ depend on remote image availability.
 Choose **Chat**, **Terminal**, **Preview**, or **Settings** from the header tabs
 or the mobile view picker. Press **Ctrl+Shift+Enter** (**⌘+Shift+Enter** on Mac)
 to switch between Chat and Terminal, even while typing in either view.
-On mobile, tap **←** to browse or create threads and **⋮** for conversation options, including the model and usage. On desktop, open **Thread** for both.
+Use **←** on mobile or **← Threads** on desktop to browse or create threads. Open **⋮** for conversation options. On desktop, this menu also includes thread search and switching.
 The panel overlays the transcript rather than shrinking it. Close with its
 close button, Escape, or a click outside. A small context line identifies the
 active thread/model. The composer starts at one line, grows up to 144px, and keeps
@@ -385,7 +385,7 @@ The homepage lists recent threads without starting an agent. Select a conversati
 or choose **New thread**. Use **←** on mobile or **← Threads** on desktop to return without stopping active work.
 Browser Back returns to the top of the list, where the last viewed thread is marked.
 Forward reopens it. Switching directly between chats replaces the current history entry.
-**Search threads** on the homepage and in the desktop **Thread** menu filters titles and searches saved
+**Search threads** on the homepage and in the desktop **⋮** menu filters titles and searches saved
 user/assistant message text after a short typing pause. Searches are case-insensitive;
 all words must match, and double quotes group an exact phrase. Up to 50 matching
 threads appear with excerpts; click a result to open it. Search uses Pi's session
@@ -772,7 +772,7 @@ Set `NOOKFRAME_TOOL_TELEMETRY=1` on the server to emit one Pino JSON line on std
   before that point can leave no transcript; the interruption warning still works.
 - An RPC failure makes that thread unavailable; inspect/restart rather than silently
   resubmitting possibly accepted work. Other threads and `/healthz` stay available.
-- The **Model** selector under **⋮** (mobile) or **Thread** (desktop) uses pi's available model catalog. Changes are allowed
+- The **Model** selector under **⋮** uses pi's available model catalog. Changes are allowed
   only while idle, applied through RPC, and atomically saved in
   `workspace-sessions/.nookframe/<thread-filename-hash>/model.json`. The active model is
   shown in the header and shared only by tabs viewing that thread. Switching does not send a
