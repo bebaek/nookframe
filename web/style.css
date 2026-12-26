@@ -146,7 +146,8 @@ header:has(.view-picker) > .badge { margin-left: 0; }
 .conversation-context > span { margin-left: auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
 .conversation-context .conversation-title { margin-left: 0; max-width: none; min-width: 0; flex: 1; }
 .sign-out { font-size: 12px; padding: 8px 10px; white-space: nowrap; }
-h1 { font-size: 18px; margin: 0; white-space: nowrap; color: #f1f5f9; flex-shrink: 0; } h1 span { font-weight: 500; color: #dce7f3; }
+h1 { font-size: 18px; margin: 0; color: #f1f5f9; }
+header > h1 { white-space: nowrap; flex-shrink: 0; } header > h1 span { font-weight: 500; color: #dce7f3; }
 small { color: #9aabbe; font-size: 12px; overflow-wrap: anywhere; }
 .badge { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 6px 10px; border-radius: 20px; background: #29333f; font-size: 12px; white-space: nowrap; }
 .online { background: #193d35; color: #95e5c7; }
@@ -219,7 +220,7 @@ button.secondary { background: #29333f; color: #e2e8ef; }
 .prompt-examples button { white-space: normal; overflow-wrap: anywhere; text-align: left; line-height: 1.5; }
 .login p, .empty p { color: #a4b4c6; line-height: 1.6; }.empty { text-align: center; padding: 48px 10px; }
 .error { color: #ffb3ab; overflow-wrap: anywhere; }.notice { color: #efd18d; }.error, .notice { font-size: 13px; }
-@media (max-width: 600px) { header { padding: max(4px, env(safe-area-inset-top)) 10px 4px; gap: 6px; } h1 { line-height: 18px; } h1 span { display: block; font-size: 12px; line-height: 16px; } .badge { padding: 5px 7px; } .tabs button { padding: 8px 10px; } .transcript { padding: 10px 12px; } footer { padding: 8px 10px max(8px, env(safe-area-inset-bottom)); } .message { padding: 12px; margin-bottom: 12px; } .message.user { margin-left: 12px; } .conversation-context { padding-inline: 12px; } }
+@media (max-width: 600px) { header { padding: max(4px, env(safe-area-inset-top)) 10px 4px; gap: 6px; } header > h1 { line-height: 18px; } header > h1 span { display: block; font-size: 12px; line-height: 16px; } .badge { padding: 5px 7px; } .tabs button { padding: 8px 10px; } .transcript { padding: 10px 12px; } footer { padding: 8px 10px max(8px, env(safe-area-inset-bottom)); } .message { padding: 12px; margin-bottom: 12px; } .message.user { margin-left: 12px; } .conversation-context { padding-inline: 12px; } }
 .photo-picker { display: contents; }
 .photo-previews { display: flex; gap: 8px; overflow-x: auto; margin: 8px 0; }
 .photo-previews img { display: block; width: 112px; height: 88px; object-fit: contain; border-radius: 8px; background: #101419; }
