@@ -134,6 +134,22 @@ test('mobile browser: chat, independent terminal, reconnect, and real pi TUI', {
     await page.keyboard.type('export TUI_TEST=terminal_survived; printf "terminal_%s\\n" ready');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelector('.xterm-screen')?.textContent?.includes('terminal_ready'));
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.getByRole('button', { name: 'Select text', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Select terminal text' });
+    const snapshot = dialog.getByLabel('Terminal snapshot');
+    assert.equal(await snapshot.isEditable(), false);
+    assert.ok((await snapshot.inputValue()).includes('terminal_ready'));
+    await snapshot.evaluate((field: HTMLTextAreaElement) => {
+      field.focus();
+      const start = field.value.indexOf('terminal_ready');
+      field.setSelectionRange(start, start + 8);
+    });
+    await dialog.getByRole('button', { name: 'Copy', exact: true }).click();
+    await dialog.getByText('Copied', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'terminal');
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await dialog.waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: 'Maximize', exact: true }).click();
     assert.equal(await page.locator('.terminal-maximized').evaluate(el => Math.round(el.getBoundingClientRect().width)), 390);
     await page.getByLabel('Terminal font size', { exact: true }).selectOption('16');
@@ -143,9 +159,14 @@ test('mobile browser: chat, independent terminal, reconnect, and real pi TUI', {
     await page.getByLabel('Search terminal', { exact: true }).fill('terminal_ready');
     await page.getByRole('button', { name: 'Next', exact: true }).click();
     await page.getByText('Match selected', { exact: true }).waitFor();
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.getByRole('button', { name: 'Copy selection', exact: true }).click();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'terminal_ready');
+    await page.locator('.xterm-helper-textarea').focus();
+    for (const shortcut of ['Control+Shift+c', 'Meta+c']) {
+      await page.evaluate(() => navigator.clipboard.writeText('before copy'));
+      await page.keyboard.press(shortcut);
+      await page.waitForFunction(async () => await navigator.clipboard.readText() === 'terminal_ready', undefined, { timeout: 2000 });
+    }
     await page.getByLabel('Search terminal', { exact: true }).fill('no_such_terminal_match');
     await page.getByRole('button', { name: 'Next', exact: true }).click();
     await page.getByText('No matches', { exact: true }).waitFor();

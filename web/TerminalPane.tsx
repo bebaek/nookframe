@@ -26,6 +26,45 @@ export function TerminalPane({ visible }: { visible: boolean }) {
     } catch { return { fontSize: 14, contrast: false }; }
   });
 
+  const selectionDialog = useRef<HTMLDialogElement>(null);
+  const snapshot = useRef<HTMLTextAreaElement>(null);
+  const [copyStatus, setCopyStatus] = useState('');
+  useEffect(() => { if (!visible) selectionDialog.current?.close(); }, [visible]);
+
+  function selectText() {
+    const term = terminal.current;
+    if (!term) return;
+    const buffer = term.buffer.active;
+    const lines: string[] = [];
+    for (let row = 0; row < term.rows; row++) {
+      const line = buffer.getLine(buffer.viewportY + row);
+      if (!line) break;
+      if (row && line.isWrapped) lines[lines.length - 1] += line.translateToString(true);
+      else lines.push(line.translateToString(true));
+    }
+    const field = snapshot.current!;
+    field.value = lines.join('\n').trimEnd();
+    field.setSelectionRange(0, 0);
+    setCopyStatus('');
+    selectionDialog.current!.showModal();
+    field.scrollTop = 0;
+  }
+
+  async function copySnapshot() {
+    const field = snapshot.current!;
+    const text = field.value.slice(field.selectionStart, field.selectionEnd);
+    if (!text) { setCopyStatus('Select text first.'); return; }
+    try { await navigator.clipboard.writeText(text); setCopyStatus('Copied'); }
+    catch { setCopyStatus('Use the selection menu to copy.'); }
+  }
+
+  async function copySelection() {
+    const text = terminal.current?.getSelection();
+    if (!text) return;
+    try { await navigator.clipboard.writeText(text); }
+    catch { setStatus('Clipboard unavailable; use your browser’s copy action'); }
+  }
+
   function find(previous = false) {
     if (!query) { search.current?.clearDecorations(); setSearchStatus(''); return; }
     const found = previous ? search.current?.findPrevious(query) : search.current?.findNext(query);
@@ -56,12 +95,18 @@ export function TerminalPane({ visible }: { visible: boolean }) {
     terminal.current?.focus();
   }
   useEffect(() => {
-    const term = new Terminal({ cursorBlink: true, fontSize: appearance.fontSize, scrollback: 10000,
+    const term = new Terminal({ macOptionClickForcesSelection: true, cursorBlink: true, fontSize: appearance.fontSize, scrollback: 10000,
       theme: appearance.contrast ? { background: '#000000', foreground: '#ffffff' } : { background: '#101419', foreground: '#e2e8ef' } });
     const searching = new SearchAddon();
     search.current = searching;
     term.loadAddon(searching);
     term.attachCustomKeyEventHandler(event => {
+      const copy = (event.ctrlKey && event.shiftKey && !event.metaKey) || (event.metaKey && !event.ctrlKey && !event.shiftKey);
+      if (copy && !event.altKey && event.code === 'KeyC' && term.hasSelection()) {
+        event.preventDefault();
+        if (event.type === 'keydown') void copySelection();
+        return false;
+      }
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.code === 'KeyF') {
         // Returning false only stops xterm input; also suppress the browser's Find action.
         event.preventDefault();
@@ -138,6 +183,7 @@ export function TerminalPane({ visible }: { visible: boolean }) {
     <div className="terminal-toolbar" role="group" aria-label="Terminal tools">
       <button type="button" className="secondary" aria-pressed={maximized} onClick={() => setMaximized(value => !value)}>{maximized ? 'Restore' : 'Maximize'}</button>
       <button type="button" className="secondary" aria-expanded={searchOpen} onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}>Search</button>
+      <button type="button" className="secondary" onClick={selectText}>Select text</button>
       <label>Font size <select aria-label="Terminal font size" value={appearance.fontSize} onChange={event => setAppearance(value => ({ ...value, fontSize: Number(event.target.value) }))}>
         {[12, 14, 16, 18, 20].map(size => <option key={size} value={size}>{size}px</option>)}
       </select></label>
@@ -153,16 +199,25 @@ export function TerminalPane({ visible }: { visible: boolean }) {
       <button type="button" className="secondary" onClick={closeSearch}>Close search</button>
       <small role="status">{searchStatus}</small>
     </form>}
-    <details className="terminal-note"><summary>Private terminal · session help</summary><p>Not sent to chat or recorded by this app. Same workspace and permissions as the agent. Run <code>pi</code> for its TUI; avoid the chat session. Container restarts and maintenance shutdowns end this shell. Search with Ctrl+F / ⌘+F while the terminal is focused; browser Find is unchanged elsewhere. Enter finds next, Shift+Enter previous. Appearance is saved on this browser; terminal output is not.</p></details>
+    <details className="terminal-note"><summary>Help · {/Mac/.test(navigator.platform) ? 'Option-drag to select · ⌘C to copy' : 'Shift-drag to select · Ctrl+Shift+C to copy'}</summary><p>Not sent to chat or recorded by this app. Same workspace and permissions as the agent. Run <code>pi</code> for its TUI; avoid the chat session. Container restarts and maintenance shutdowns end this shell. Search with Ctrl+F / ⌘+F while the terminal is focused; browser Find is unchanged elsewhere. Enter finds next, Shift+Enter previous. Appearance is saved on this browser; terminal output is not.</p></details>
+    <dialog ref={selectionDialog} className="terminal-selection" aria-label="Select terminal text" onClose={() => {
+      snapshot.current!.value = '';
+      if (visible) terminal.current?.focus();
+    }}>
+      <small>Snapshot of the visible screen. Long-press or drag to select text. The shell keeps running.</small>
+      <textarea ref={snapshot} readOnly aria-label="Terminal snapshot" style={{ fontSize: appearance.fontSize }} onSelect={() => setCopyStatus('')} />
+      <div className="terminal-toolbar">
+        <button type="button" onClick={copySnapshot}>Copy</button>
+        <button type="button" className="secondary" onClick={() => selectionDialog.current?.close()}>Done</button>
+        <small role="status">{copyStatus}</small>
+      </div>
+    </dialog>
     <div ref={container} className="terminal-screen" aria-label="Workspace terminal" />
     <div className="terminal-controls"><small role="status">{status}</small>
       {exited && <button type="button" disabled={!online} onClick={() => socket.current?.send(JSON.stringify({ type: 'terminal_start' }))}>Open terminal</button>}
       {([['Esc', '\x1b'], ['Tab', '\t'], ['Ctrl+B', '\x02'], ['Ctrl+C', '\x03'], ['Ctrl+D', '\x04'], ['Ctrl+L', '\x0c']] as const).map(([label, data]) => <button type="button" className="secondary" key={label} disabled={!online || exited} onClick={() => send(data)}>{label}</button>)}
       {([['↑', 'up', 'A'], ['↓', 'down', 'B'], ['←', 'left', 'D'], ['→', 'right', 'C']] as const).map(([label, direction, suffix]) => <button type="button" className="secondary" key={direction} aria-label={`Arrow ${direction}`} disabled={!online || exited} onClick={() => send(`${terminal.current?.modes.applicationCursorKeysMode ? '\x1bO' : '\x1b['}${suffix}`)}>{label}</button>)}
-      <button type="button" className="secondary" disabled={!hasSelection} onClick={async () => {
-        try { await navigator.clipboard.writeText(terminal.current?.getSelection() || ''); }
-        catch { setStatus('Clipboard unavailable; use your browser’s copy action'); }
-      }}>Copy selection</button>
+      <button type="button" className="secondary" disabled={!hasSelection} onClick={copySelection}>Copy selection</button>
       <button type="button" className="secondary" onClick={() => { terminal.current?.scrollToBottom(); terminal.current?.focus(); }}>Latest output</button>
       <button type="button" className="secondary" disabled={!online || exited} onClick={async () => {
         try { terminal.current?.paste(await navigator.clipboard.readText()); } catch { setStatus('Clipboard unavailable; use your browser’s paste action'); }

@@ -58,6 +58,10 @@ body { margin: 0; }
 .terminal-note { font-size: 12px; line-height: 1.5; color: #a4b4c6; padding: 8px 16px; margin: 0; }
 .terminal-screen { flex: 1; min-height: 0; overflow: hidden; margin: 8px 16px; }
 .terminal-screen .xterm { height: 100%; }
+.terminal-selection[open] { display: flex; flex-direction: column; gap: 12px; width: min(960px, 96vw); height: 92dvh; padding: 12px; border: 1px solid #46576a; border-radius: 12px; background: #101419; color: #e2e8ef; }
+.terminal-selection::backdrop { background: #000a; }
+.terminal-selection textarea { flex: 1; max-height: none; font-family: monospace; line-height: 1.35; -webkit-user-select: text; user-select: text; }
+.terminal-selection .terminal-toolbar { padding: 0; }
 .terminal-controls { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 8px 16px max(8px, env(safe-area-inset-bottom)); border-top: 1px solid #29333f; }
 .terminal-controls small { width: 100%; }
 .terminal-controls button { padding: 8px 10px; font-size: 12px; }
