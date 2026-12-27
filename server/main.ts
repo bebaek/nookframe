@@ -14,6 +14,7 @@ import { CommandStore } from './jobs/command-store.js';
 import { CommandRunner } from './jobs/command-runner.js';
 import { Workspace } from './workspace.js';
 import { Workspaces } from './workspaces.js';
+import { agentCapacity } from './agent-capacity.js';
 import { createApp } from './http.js';
 import { resolveModelSelection } from './models.js';
 import { ModelOperations, newThreadModel, selectThreadModel } from './model-operations.js';
@@ -91,7 +92,7 @@ const workspace = new Workspaces(threads, threads.id(initialThread), (file, thre
       throw new Error('Client context extension unavailable');
     }
   } };
-}, 4, 5 * 60_000, async id => {
+}, agentCapacity(), 5 * 60_000, async id => {
   if ((await jobStore.runs()).some(run => run.threadId === id && activeRun(run))) throw new Error('Background run is owned by its runner or termination is uncertain. Open it on the owning slot; do not start another writer.');
 }, draftModel, !!existingPi);
 await workspace.initialize();

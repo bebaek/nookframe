@@ -13,7 +13,9 @@ import { resolveModelSelection } from '../server/models.js';
 import { persistSession } from './session-fixture.js';
 import type { ServerMessage } from '../shared/protocol.js';
 
-function fixture(max = 4, idleMs = 300_000) {
+import { agentCapacity, availableMiB } from '../server/agent-capacity.js';
+
+function fixture(max: number | ReturnType<typeof agentCapacity> = 4, idleMs = 300_000) {
   const dir = mkdtempSync(join(tmpdir(), 'nookframe-workspaces-'));
   const store = new ThreadStore(join(dir, 'sessions'), dir, join(dir, 'state'));
   const firstFile = store.create();
@@ -47,6 +49,44 @@ function fixture(max = 4, idleMs = 300_000) {
   const pool = new Workspaces(store, first, factory, max, idleMs);
   return { dir, store, first, agents, pool, factory, async close() { await pool.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
+
+test('memory headroom respects host and enclosing cgroups', () => {
+  const files: Record<string, string> = {
+    '/proc/meminfo': 'MemAvailable:   3145728 kB', '/proc/self/cgroup': '0::/parent/app',
+    '/sys/fs/cgroup/parent/app/memory.max': 'max', '/sys/fs/cgroup/parent/memory.max': '2147483648',
+    '/sys/fs/cgroup/parent/memory.current': '536870912', '/sys/fs/cgroup/memory.max': 'max',
+  };
+  const sample = () => availableMiB(path => files[path]!);
+  assert.equal(sample(), 1536);
+  files['/proc/meminfo'] = 'MemAvailable: 1048576 kB';
+  assert.equal(sample(), 1024);
+  files['/proc/meminfo'] = '';
+  assert.equal(sample(), null);
+  assert.equal(agentCapacity({}, sample)(7).capacity, 4);
+  assert.throws(() => agentCapacity({ NOOKFRAME_AGENT_MEMORY_MIB: '0' }), /positive integer/);
+});
+
+test('adaptive pool admits above four, reclaims idle agents and preserves existing connections under pressure', async () => {
+  let memory = 8192;
+  const f = fixture(agentCapacity({ NOOKFRAME_MAX_AGENTS: '5' }, () => memory));
+  try {
+    const first = await f.pool.connect(f.first);
+    for (let i = 0; i < 4; i++) await f.pool.connect(undefined, true);
+    await assert.rejects(f.pool.connect(undefined, true), /All 5 agent slots/);
+    first.release();
+    memory = 900;
+    await assert.rejects(f.pool.connect(undefined, true), /Not enough memory/);
+    assert.equal(f.agents.get(f.first)?.stops, 1);
+    const status = f.pool.operationSessions();
+    assert.equal(status.count, 4);
+    assert.equal(status.memoryMiB, 900);
+    assert.equal(status.capacity, 4);
+    memory = 1280;
+    const saved = await f.pool.connect(f.first);
+    memory = 0;
+    assert.equal((await f.pool.connect(f.first)).workspace, saved.workspace);
+  } finally { await f.close(); }
+});
 
 test('restart waits for active work and distinguishes unconfirmed agents from exited ones', async () => {
   const f = fixture();

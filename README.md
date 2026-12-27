@@ -4,7 +4,7 @@ Licensed under the [MIT License](LICENSE). Third-party dependencies retain their
 own licenses.
 
 A single-user, persistent personal workspace with mobile web chat and a private terminal tab. One Node server owns
-a lazily started `pi --mode rpc` subprocess per open chat thread (up to four). Closing a browser does not stop a task.
+a lazily started `pi --mode rpc` subprocess per open chat thread (subject to available memory). Closing a browser does not stop a task.
 
 The agent engine is Pi; its package, CLI, and `PI_*` settings retain their names.
 Browser cookies and local Podman examples retain legacy `pi-workspace` names for
@@ -429,7 +429,7 @@ and credentials, but use separate agent processes. Thread titles come from the f
   files, upload caches, and backups are not deleted. No fork or in-thread branch UI yet.
 - Include the entire sessions directory (including `.nookframe` thread settings)
   and legacy preferences in your private backups. See [ownership and lifecycle](docs/session-concurrency.md).
-- At most four agents are resident; unviewed idle agents are reclaimed. Shared
+- [Memory-aware admission](docs/session-concurrency.md) limits resident agents; unviewed idle agents are reclaimed. Shared
   filesystem access is not isolated: use separate worktrees for parallel coding.
 - **Active runs** shows participating agents' explicit intent, advisory resource
   claims, and conflicts across slots sharing the same agent directory. Agents use

@@ -5,12 +5,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Workspace, type Agent } from '../server/workspace.js';
+import { agentCapacity } from '../server/agent-capacity.js';
 import { Workspaces } from '../server/workspaces.js';
 import { ThreadStore } from '../server/threads.js';
 import { JobStore, activeRun, type JobInput } from '../server/jobs/store.js';
 import { JobRunner } from '../server/jobs/runner.js';
 const input: JobInput = { name: 'Review', prompt: 'Review the supplied report.', schedule: { kind: 'once', at: '2030-01-01T00:00:00Z' }, notify: 'attention', timeoutSeconds: 300 };
-async function fixture(max = 4) {
+async function fixture(max: number | ReturnType<typeof agentCapacity> = 4) {
   const dir = await mkdtemp(join(tmpdir(), 'nookframe-runner-'));
   const store = new JobStore(join(dir, 'jobs'));
   const threads = new ThreadStore(join(dir, 'sessions'), dir, join(dir, 'state'));
@@ -140,6 +141,19 @@ test('attention alerts only for new explicit findings, targeting the run thread'
       record.emit({ type: 'agent_settled', aborted: false }); await f.runner.tick();
       assert.deepEqual(f.notifications.splice(0), notify ? [{ id: (await f.store.getRun(run.id)).threadId, summary: '' }] : []);
     }
+  } finally { await f.close(); }
+});
+
+test('memory pressure defers dispatch until headroom recovers', async () => {
+  let memory = 512;
+  const f = await fixture(agentCapacity({}, () => memory));
+  try {
+    await f.request(); await f.runner.tick();
+    assert.equal((await f.store.runs())[0].status, 'queued');
+    assert.equal(f.records.length, 0);
+    memory = 2048;
+    await f.runner.tick();
+    assert.equal((await f.store.runs())[0].status, 'running');
   } finally { await f.close(); }
 });
 
