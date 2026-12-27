@@ -20,7 +20,7 @@ trap 'rm -rf -- "$stage"' EXIT
   cd -- "$stage"
   "$npm_bin" ci --include=dev --ignore-scripts
   "$npm_bin" rebuild node-pty --foreground-scripts
-  node --run build
+  NOOKFRAME_BUILD_REVISION="$revision" node --run build
   # Installed skills refer to the release's own documentation and tooling.
   RELEASE_DIR="$stage" node --input-type=module -e '
     import { readdirSync, readFileSync, writeFileSync } from "node:fs";

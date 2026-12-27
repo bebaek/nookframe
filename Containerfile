@@ -9,6 +9,7 @@ COPY tsconfig*.json vite.config.ts ./
 COPY server ./server
 COPY shared ./shared
 COPY web ./web
+ARG NOOKFRAME_BUILD_REVISION
 RUN npm run build && npm prune --omit=dev --ignore-scripts
 
 FROM docker.io/library/node:24-trixie-slim

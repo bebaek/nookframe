@@ -72,6 +72,7 @@ jobs:
         with:
           context: .
           file: Containerfile
+          build-args: NOOKFRAME_BUILD_REVISION=${{ github.sha }}
           platforms: linux/amd64
           provenance: false
           load: true

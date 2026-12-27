@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
+import { BuildInfo } from './BuildInfo';
 import { TakeoverPanel } from './TakeoverPanel';
 import { ThreadSearch } from './ThreadSearch';
 import { ThreadSelect } from './ThreadSelect';
@@ -565,6 +566,7 @@ function App() {
         {attention.status && <p role="status">{attention.status}</p>}
       </section>
       {clientContext.settings}
+      <BuildInfo />
       <button type="button" className="secondary sign-out" disabled={authPending} onClick={() => void authenticate('logout')}>Sign out</button>
       </main>
       {!home && <section id="chat-controls" popover="auto" aria-label={controlsLabel} className="chat-controls">
