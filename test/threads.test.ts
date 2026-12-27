@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs, { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import { basename, join } from 'node:path';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { ThreadStore } from '../server/threads.js';
@@ -53,6 +54,24 @@ test('persistent index reuses unchanged sessions and reconciles edits, replaceme
     assert.deepEqual(await reopened.list(), []);
     assert.deepEqual(await reopened.list('label'), []);
   } finally { t.mock.restoreAll(); syncBuiltinESMExports(); await f.close(); }
+});
+
+test('index writes preserve 64-bit SQLite row IDs through search, refresh and deletion', async () => {
+  const f = fixture();
+  try {
+    const state = join(f.dir, 'state');
+    const db = new DatabaseSync(join(state, fs.readdirSync(state).find(name => name.endsWith('.sqlite'))!));
+    try {
+      db.exec("INSERT INTO threads(rowid,id) VALUES (9007199254740992,'seed')");
+    } finally { db.close(); }
+    const id = basename(f.original);
+    await f.store.refresh(id);
+    assert.equal((await f.store.list('Original answer'))[0]?.id, id);
+    SessionManager.open(f.original, f.store.directory, f.dir).appendSessionInfo('Updated label');
+    assert.equal((await f.store.list('Updated label'))[0]?.id, id);
+    f.store.delete(id);
+    assert.deepEqual(await f.store.list('Updated label'), []);
+  } finally { await f.close(); }
 });
 
 test('a session replaced mid-read cannot publish the previous conversation', async t => {

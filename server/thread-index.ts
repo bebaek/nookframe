@@ -68,9 +68,15 @@ export class ThreadIndex {
     try { fn(); this.db.exec('COMMIT'); }
     catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
+  private write(sql: string) {
+    // Even DELETE returns lastInsertRowid, which can be a 64-bit FTS shadow row ID.
+    const statement = this.db.prepare(sql);
+    statement.setReadBigInts(true);
+    return statement;
+  }
   private remove(id: string) {
-    this.db.prepare('DELETE FROM terms WHERE rowid IN (SELECT rowid FROM threads WHERE id=?)').run(id);
-    this.db.prepare('DELETE FROM threads WHERE id=?').run(id);
+    this.write('DELETE FROM terms WHERE rowid IN (SELECT rowid FROM threads WHERE id=?)').run(id);
+    this.write('DELETE FROM threads WHERE id=?').run(id);
   }
   delete(id: string) { this.transaction(() => this.remove(id)); }
   async update(id: string, path: string, validate: () => ReturnType<typeof sessionHeader>, native: boolean) {
@@ -91,8 +97,8 @@ export class ThreadIndex {
     const heading = native ? `${header.cwd} — ${title}` : title;
     this.transaction(() => {
       this.remove(id);
-      const row = this.db.prepare('INSERT INTO threads VALUES (?,?,?,?,?,?)').run(id, stamp, title, updatedAt, body, heading);
-      this.db.prepare('INSERT INTO terms(rowid,words) VALUES (?,?)').run(row.lastInsertRowid, `${heading.toLowerCase()}\n${body.toLowerCase()}`.replaceAll('\0', ' '));
+      const row = this.write('INSERT INTO threads VALUES (?,?,?,?,?,?)').run(id, stamp, title, updatedAt, body, heading);
+      this.write('INSERT INTO terms(rowid,words) VALUES (?,?)').run(row.lastInsertRowid, `${heading.toLowerCase()}\n${body.toLowerCase()}`.replaceAll('\0', ' '));
     });
   }
   current(id: string, path: string) {
