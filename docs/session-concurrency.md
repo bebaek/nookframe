@@ -10,8 +10,22 @@ stop a task. Stop and model changes apply only to the selected thread.
 
 `Workspaces` lazily starts one Pi RPC process per opened thread. Opens and
 reclamation are serialized, while agent execution is independent per thread.
-There are at most four resident agents per server. When full, the oldest
-unsubscribed idle agent is stopped before another opens. Unsubscribed idle agents
+Before starting another resident agent, the server checks Linux `MemAvailable`
+and remaining space under visible cgroup v2 memory limits. Defaults (positive
+integer environment settings):
+
+- `NOOKFRAME_MAX_AGENTS=16`: per-server ceiling. Without memory data the
+  ceiling drops to four or the configured maximum, whichever is lower.
+- `NOOKFRAME_MEMORY_RESERVE_MIB=1024`: headroom to leave after startup.
+- `NOOKFRAME_AGENT_MEMORY_MIB=256`: estimated cost per new agent, not an enforced limit.
+
+At capacity or below twice the reserve, the server reclaims the oldest unviewed
+idle agent first and checks again. If still short, it can reclaim more idle
+agents or refuse the open. Existing connections can rejoin loaded threads.
+`nookctl sessions` reports `memoryMiB` (null when unavailable), estimated
+`capacity` before reclamation, and the configured budgets and ceiling.
+
+Unsubscribed idle agents
 are also reclaimed after about five minutes. Busy agents and agents still viewed
 by a browser are never reclaimed. If all slots are occupied, close an idle tab or
 wait for background work to finish. Reopening a reclaimed thread reloads its JSONL.

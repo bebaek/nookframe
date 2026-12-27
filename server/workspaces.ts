@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import lockfile from 'proper-lockfile';
 import type { Snapshot, ThreadChoice } from '../shared/protocol.js';
 import { Workspace, type RestartBlocker } from './workspace.js';
+import { AgentCapacityError, type agentCapacity } from './agent-capacity.js';
 import { Takeovers } from './takeovers.js';
 import type { ThreadStore } from './threads.js';
 import type { ModelSelection } from './models.js';
@@ -29,7 +30,7 @@ export class Workspaces {
   private timer: ReturnType<typeof setInterval>;
   constructor(readonly threads: ThreadStore, public defaultId: string,
     private factory: (file: string, stateDir: string, background?: boolean, newlyCreated?: boolean, chatAccess?: boolean) => { workspace: Workspace; start(): Promise<void> },
-    private maxAgents = 4, private idleMs = 5 * 60_000, private guardThread?: (id: string) => Promise<void>,
+    private limit: number | ReturnType<typeof agentCapacity> = 4, private idleMs = 5 * 60_000, private guardThread?: (id: string) => Promise<void>,
     private draftModel: () => ModelSelection = () => ({ source: 'pi' }), private piOwnsDefault = false) {
     this.takeovers = new Takeovers(threads.directory, process.env.NOOKFRAME_SLOT ?? 'unknown');
     this.timer = setInterval(() => { void this.serial(async () => {
@@ -97,11 +98,30 @@ export class Workspaces {
     }
     return status;
   }
+  private capacity() {
+    return typeof this.limit === 'number' ? { capacity: this.limit, maxAgents: this.limit, reclaimFirst: false, memoryMiB: null } : this.limit(this.entries.size);
+  }
+  private async admitAgent() {
+    let status = this.capacity();
+    while (this.entries.size >= status.capacity || status.reclaimFirst) {
+      const candidate = [...this.entries].filter(([id, e]) => this.idle(e) && !e.pendingWorkspace && !this.handoffs.has(id))
+        .sort((a, b) => a[1].used - b[1].used)[0];
+      if (!candidate) break;
+      await this.remove(...candidate);
+      status = this.capacity();
+      if (this.entries.size < status.capacity) return;
+    }
+    if (this.entries.size < status.capacity) return;
+    if (status.memoryMiB !== null && this.entries.size < status.maxAgents) {
+      throw new AgentCapacityError(`Not enough memory to start another agent (${status.memoryMiB} MiB available). Free memory or try again later.`);
+    }
+    throw new AgentCapacityError(`All ${status.capacity} agent slots are in use. Close an idle thread tab or wait for a run to finish.`);
+  }
   operationSessions() {
     return {
       scope: 'this-instance-loaded-agents',
       count: this.entries.size,
-      capacity: this.maxAgents,
+      ...this.capacity(),
       closing: this.closing,
       sessions: [...this.entries].map(([id, entry]) => ({
         id, busy: entry.workspace.state.busy, available: entry.workspace.state.available,
@@ -117,11 +137,7 @@ export class Workspaces {
       let key = file ? this.threads.id(file) : undefined;
       let entry = key ? this.entries.get(key) : undefined;
       if (!entry) {
-        if (this.entries.size >= this.maxAgents) {
-          const candidate = [...this.entries].filter(([, e]) => this.idle(e)).sort((a, b) => a[1].used - b[1].used)[0];
-          if (!candidate) throw new Error(`All ${this.maxAgents} agent slots are in use. Close an idle thread tab or wait for a run to finish.`);
-          await this.remove(...candidate);
-        }
+        await this.admitAgent();
         file ??= this.threads.create();
         key = this.threads.id(file);
         if (!background) await this.guardThread?.(key);

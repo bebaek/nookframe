@@ -2,6 +2,7 @@ import { attentionInstructions, findingKey } from './attention.js';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import lockfile from 'proper-lockfile';
+import { AgentCapacityError } from '../agent-capacity.js';
 import type { WorkspaceLease, Workspaces } from '../workspaces.js';
 import { JobStore, type JobRun, type RunStatus } from './store.js';
 
@@ -103,7 +104,7 @@ export class JobRunner {
       if (lease) { if (this.closing) throw error; await this.finish('failed'); return; }
       const current = (await this.store.runs()).find(r => r.id === run.id);
       // Capacity errors happen before durable dispatch; leave queued for later.
-      if (current?.status === 'queued' && error instanceof Error && error.message.includes('slots are in use')) return;
+      if (current?.status === 'queued' && error instanceof AgentCapacityError) return;
       if (current && ['queued', 'running'].includes(current.status)) await this.store.transition(run.id, [current.status], {
         status: current.status === 'running' ? 'uncertain' : 'failed', summary: 'Agent startup failed; no automatic retry.', endedAt: new Date().toISOString(),
       });

@@ -91,7 +91,7 @@ starts a runner. Both instances and the CLI must use the same durable
 The runner also holds a shared filesystem ownership lock; a second owner fails
 startup rather than competing. No automatic failover is implemented.
 
-One background agent runs at a time, sharing the existing four-agent limit. It
+One background agent runs at a time, sharing the [memory-aware agent pool](session-concurrency.md). Requests remain queued when capacity is unavailable. It
 never evicts a viewed or busy interactive agent. When capacity is full, requests
 stay queued. Queued requests survive restarts and have not yet been dispatched.
 The runner saves the immutable job snapshot and dispatch/thread metadata before
