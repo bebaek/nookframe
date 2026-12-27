@@ -2,17 +2,19 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
-import type { ThreadChoice } from '../shared/protocol.js';
+import { ThreadIndex, sessionHeader } from './thread-index.js';
 
-// Pi JSONL files remain authoritative. Only the selected filename is stored here.
+// Pi JSONL files remain authoritative. The index can be discarded and rebuilt.
 export class ThreadStore {
   readonly directory: string;
   get sessionSharingWarning() { return this.native ? 'Shared Pi sessions (PoC): close terminal Pi before opening a chat here. Stop Nookframe before resuming in Pi; closing this tab does not stop agents.' : undefined; }
   private preference: string;
   private nativePaths = new Map<string, string>();
   private nativeId(path: string) { return `${createHash('sha256').update(resolve(path)).digest('hex')}.jsonl`; }
-  private validateNative(path: string) {
-    const root = realpathSync(this.native!.root);
+  private index: ThreadIndex;
+  private validate(path: string) {
+    const root = this.native ? resolve(this.native.root) : this.directory;
+    if (realpathSync(root) !== root) throw new Error('Invalid thread');
     const rel = relative(root, path);
     if (!rel || rel.startsWith('..') || isAbsolute(rel)) throw new Error('Invalid thread');
     let current = root;
@@ -21,13 +23,14 @@ export class ThreadStore {
       if (lstatSync(current).isSymbolicLink()) throw new Error('Invalid thread');
     }
     if (!lstatSync(path).isFile()) throw new Error('Invalid thread');
-    const header = JSON.parse(readFileSync(path, 'utf8').split('\n', 1)[0]);
-    if (header.type !== 'session' || typeof header.id !== 'string' || !isAbsolute(header.cwd ?? '')) throw new Error('Invalid thread');
-    return header as { cwd: string };
+    const header = sessionHeader(path);
+    if (header.type !== 'session' || typeof header.id !== 'string' || !isAbsolute(header.cwd ?? '') ||
+        (!this.native && (dirname(path) !== root || header.cwd !== this.cwd))) throw new Error('Invalid thread');
+    return header;
   }
   workingDirectory(file: string) {
     if (!this.native || this.drafts.has(file)) return this.cwd;
-    return this.validateNative(file).cwd;
+    return this.validate(file).cwd;
   }
   sessionDirectory(file: string) { return this.native ? dirname(file) : this.directory; }
   // Only paths allocated by this process may exist before Pi persists them.
@@ -46,20 +49,14 @@ export class ThreadStore {
     this.directory = realpathSync(directory);
     this.cwd = resolve(cwd);
     this.preference = join(stateDir, native ? 'active-pi-thread.json' : 'active-thread.json');
+    const scope = createHash('sha256').update(JSON.stringify([this.directory, this.cwd, native])).digest('hex');
+    this.index = new ThreadIndex(join(stateDir, `threads-v1-${scope}.sqlite`));
   }
   path(id: string): string {
     if (!id || basename(id) !== id || !id.endsWith('.jsonl')) throw new Error('Invalid thread');
-    if (this.native) {
-      const path = this.nativePaths.get(id);
-      if (!path) throw new Error('Unknown thread; refresh the session list');
-      this.validateNative(path);
-      this.drafts.delete(path);
-      return path;
-    }
-    const path = join(this.directory, id);
-    if (!lstatSync(path).isFile() || dirname(realpathSync(path)) !== this.directory) throw new Error('Invalid thread');
-    const header = JSON.parse(readFileSync(path, 'utf8').split('\n', 1)[0]);
-    if (header.type !== 'session' || typeof header.id !== 'string' || header.cwd !== this.cwd) throw new Error('Invalid thread');
+    const path = this.native ? this.nativePaths.get(id) : join(this.directory, id);
+    if (!path) throw new Error('Unknown thread; refresh the session list');
+    this.validate(path);
     this.drafts.delete(path); // Once persisted, a missing file must fail closed.
     return path;
   }
@@ -82,7 +79,7 @@ export class ThreadStore {
     return path;
   }
   async initial(): Promise<string> {
-    if (this.native) await this.list();
+    if (this.native) this.discover();
     if (existsSync(this.preference)) {
       try { return this.path(JSON.parse(readFileSync(this.preference, 'utf8')).file); }
       catch { throw new Error('Cannot restore selected thread. Repair active-thread.json or restore its session file; refusing to start another thread silently.'); }
@@ -90,7 +87,8 @@ export class ThreadStore {
     // Upgrade the original fixed session without modifying its conversation.
     const legacy = this.native ? undefined : SessionManager.findById(this.cwd, 'workspace', this.directory);
     if (legacy) return this.path(basename(legacy));
-    const existing = await this.list();
+    const cached = this.cached();
+    const existing = cached.length ? cached : await this.list();
     return existing.length ? this.path(existing[0].id) : this.create();
   }
   remember(path: string) {
@@ -109,39 +107,54 @@ export class ThreadStore {
     if (existsSync(this.preference) && JSON.parse(readFileSync(this.preference, 'utf8')).file === id) unlinkSync(this.preference);
     if (existsSync(file)) unlinkSync(file);
     this.forget(file);
+    this.index.delete(id);
   }
-  async list(query = ''): Promise<(ThreadChoice & { excerpt?: string })[]> {
-    // Bound query work and require every word/quoted phrase, case-insensitively.
-    const terms = (query.slice(0, 256).match(/"[^"]+"|\S+/g) ?? [])
-      .map(term => term.replace(/^"|"$/g, '').toLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean);
-    let sessions;
-    if (this.native) {
-      const root = resolve(this.native.root);
-      if (!existsSync(root)) return [];
-      if (realpathSync(root) !== root) throw new Error('Symlink session roots are not supported');
-      const directories = this.native.flat ? [root] : readdirSync(root, { withFileTypes: true })
-        .filter(entry => entry.isDirectory()).map(entry => join(root, entry.name));
-      sessions = (await Promise.all(directories.map(dir => SessionManager.listAll(dir)))).flat();
-      for (const session of sessions) {
-        try { this.validateNative(session.path); this.nativePaths.set(this.nativeId(session.path), session.path); }
-        catch { /* Never register symlinks or malformed files. */ }
+  private discover() {
+    const root = this.native ? resolve(this.native.root) : this.directory;
+    const files = new Map<string, string>();
+    if (!existsSync(root)) return files;
+    if (realpathSync(root) !== root) throw new Error('Symlink session roots are not supported');
+    const dirs = !this.native || this.native.flat ? [root] : readdirSync(root, { withFileTypes: true })
+      .filter(entry => entry.isDirectory()).map(entry => join(root, entry.name));
+    for (const dir of dirs) {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue;
+        const path = join(dir, entry.name);
+        const id = this.native ? this.nativeId(path) : entry.name;
+        files.set(id, path);
+        if (this.native) this.nativePaths.set(id, path);
       }
-      sessions.sort((a, b) => b.modified.getTime() - a.modified.getTime());
-    } else sessions = await SessionManager.list(this.cwd, this.directory);
-    return sessions.flatMap(session => {
-      try {
-        const id = this.id(session.path);
-        const title = (session.name || (session.firstMessage === '(no messages)' ? 'New thread' : session.firstMessage)).replace(/\s+/g, ' ').slice(0, 100);
-        if (!terms.length) return [{ id, title, updatedAt: session.modified.toISOString() }];
-        const text = session.allMessagesText.replace(/\s+/g, ' ');
-        const lower = text.toLowerCase();
-        const heading = (this.native ? `${session.cwd} — ${title}` : title).toLowerCase();
-        if (!terms.every(term => heading.includes(term) || lower.includes(term))) return [];
-        const match = terms.map(term => lower.indexOf(term)).filter(index => index >= 0).sort((a, b) => a - b)[0];
-        const start = Math.max(0, (match ?? 0) - 60);
-        const excerpt = `${start ? '…' : ''}${text.slice(start, start + 220)}${text.length > start + 220 ? '…' : ''}`;
-        return [{ id, title, updatedAt: session.modified.toISOString(), excerpt }];
-      } catch { return []; } // Never expose foreign-workspace files or symlinks.
+    }
+    return files;
+  }
+  cached() {
+    const files = this.discover();
+    return this.index.list().filter(({ id }) => {
+      try { return files.has(id) && this.index.current(id, files.get(id)!); }
+      catch { return false; }
     });
+  }
+  async refresh(id: string) {
+    const path = this.livePath(id);
+    if (!existsSync(path)) return;
+    await this.index.update(id, path, () => this.validate(path), !!this.native);
+    return this.index.list('', id)[0];
+  }
+  private pending?: Promise<void>;
+  private async reconcile() {
+    const files = this.discover();
+    for (const id of this.index.ids()) if (!files.has(id)) this.index.delete(id);
+    for (const [id, path] of files) {
+      try { await this.index.update(id, path, () => this.validate(path), !!this.native); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ERR_SQLITE_ERROR') throw error;
+        this.index.delete(id); // Foreign, malformed, or disappeared during discovery.
+      }
+    }
+  }
+  async list(query = '') {
+    this.pending ??= this.reconcile().finally(() => { this.pending = undefined; });
+    await this.pending;
+    return this.index.list(query);
   }
 }

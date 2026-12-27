@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import fs, { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { WebSocket } from 'ws';
@@ -133,6 +134,27 @@ test('drafts reconnect locally, stay out of history, and disappear on release', 
     await f.pool.deleteThread(next.workspace.state.threadId);
     next.release();
   } finally { await f.close(); }
+});
+
+test('new chat and first save never enumerate history or open unrelated sessions', async t => {
+  const f = fixture();
+  try {
+    await f.pool.initialize();
+    const original = f.store.path(f.first);
+    const list = t.mock.method(f.store, 'list');
+    const open = t.mock.method(fs, 'openSync');
+    const stream = t.mock.method(fs, 'createReadStream');
+    const read = t.mock.method(fs, 'readFileSync');
+    syncBuiltinESMExports();
+    const draft = await f.pool.connect(undefined, true);
+    await draft.workspace.prompt('Only this session');
+    (await f.pool.connect(draft.workspace.state.threadId)).release();
+    assert.equal(f.pool.snapshot().threads.length, 2);
+    assert.equal(list.mock.callCount(), 0);
+    for (const spy of [open, stream, read]) assert.ok(!spy.mock.calls.some(call => call.arguments[0] === original));
+    await draft.workspace.abort();
+    draft.release();
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); await f.close(); }
 });
 
 test('first Pi write updates history without changing identity or releasing ownership', async () => {

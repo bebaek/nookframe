@@ -112,7 +112,7 @@ export class Workspace {
       if (!state.sessionFile) throw new Error('Pi has no persistent session');
       if (!this.managed) this.threads.remember(state.sessionFile);
       this.state.threadId = this.threads.id(state.sessionFile);
-      this.state.threads = await this.threads.list();
+      if (!this.managed) this.state.threads = await this.threads.list();
     }
     await this.loadHistory();
     await this.refreshContext();

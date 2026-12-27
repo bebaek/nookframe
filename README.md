@@ -388,9 +388,14 @@ Forward reopens it. Switching directly between chats replaces the current histor
 **Search threads** on the homepage and in the desktop **⋮** menu filters titles and searches saved
 user/assistant message text after a short typing pause. Searches are case-insensitive;
 all words must match, and double quotes group an exact phrase. Up to 50 matching
-threads appear with excerpts; click a result to open it. Search uses Pi's session
-loader over the same accessible threads, without an index or changes to session files.
-Tool output and attachments are not searched.
+threads appear with excerpts; click a result to open it. Tool output and attachments
+are not searched.
+
+Nookframe caches titles and searchable message text in `$STATE_DIR/threads-v1-*.sqlite`.
+Protect these files like chat history. Pi JSONL files remain authoritative: stop all
+slots and remove the index to rebuild it at startup. Reconnect and search check for
+external changes and reread only new or modified sessions.
+
 **New thread** starts a Pi agent without sending a prompt. The model picker shows that agent’s active model and
 available choices, just as it does for an existing thread. The URL immediately
 includes `#thread=…` so reloading reopens the selection. Opening a new thread
@@ -412,8 +417,7 @@ and credentials, but use separate agent processes. Thread titles come from the f
 - Drafts are kept separately per thread in that browser's memory; refreshing clears
   drafts. Switching does not move an unsent draft into a different conversation.
 - The selection is stored in the tab's URL fragment and restored on reload.
-  Empty threads get a header-only JSONL file, so they survive restart without
-  synthetic messages or an initial model call.
+  Empty threads are local to the running server until Pi saves them.
 - The existing `workspace` conversation is selected on first upgrade; its file is
   retained. The old `active-thread.json` is used only as a landing-thread preference.
   Missing/corrupt legacy preferences still fail closed at server startup.

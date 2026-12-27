@@ -48,21 +48,35 @@ export class Workspaces {
   }
   private changed(workspace?: Workspace) { for (const listener of this.listeners) listener(workspace); }
   subscribe(listener: (workspace?: Workspace) => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
-  async initialize() { this.catalog = await this.threads.list(); }
-  refreshThreadCatalog() {
-    return this.serial(async () => {
-      this.catalog = await this.threads.list();
-      this.changed();
-    });
+  async initialize() {
+    this.catalog = this.threads.cached();
+    if (!this.catalog.length) await this.refreshThreadCatalog();
+    else void this.refreshThreadCatalog().catch(() => { /* Retry on reconnect. */ });
   }
+  async refreshThreadCatalog() {
+    // Reconciliation never holds the agent admission queue.
+    const catalog = await this.threads.list();
+    if (this.closing) return;
+    this.catalog = catalog;
+    this.changed();
+  }
+  private async updateThread(id: string, workspace: Workspace) {
+    const thread = await this.threads.refresh(id);
+    if (!thread) return;
+    this.catalog = [thread, ...this.catalog.filter(t => t.id !== id)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    workspace.state.threads = [thread];
+  }
+  private discovering = new Set<string>();
   hasThread(id: string) { return this.entries.has(id) || this.catalog.some(thread => thread.id === id); }
   private refreshCatalog(workspace: Workspace) {
     const id = workspace.state.threadId;
-    if (this.catalog.some(thread => thread.id === id) || !existsSync(this.threads.livePath(id))) return;
+    if (this.discovering.has(id) || this.catalog.some(thread => thread.id === id) || !existsSync(this.threads.livePath(id))) return;
+    this.discovering.add(id);
     void this.serial(async () => {
-      this.catalog = await this.threads.list();
+      if (this.entries.get(id)?.workspace !== workspace) return;
+      await this.updateThread(id, workspace);
       this.changed(workspace);
-    }).catch(() => { /* A later event retries catalog discovery. */ });
+    }).catch(() => { /* A later event retries catalog discovery. */ }).finally(() => this.discovering.delete(id));
   }
   snapshot(workspace?: Workspace): Snapshot {
     const threads = this.catalog.map(thread => {
@@ -164,7 +178,9 @@ export class Workspaces {
           if (workspace.state.threadId !== key) throw new Error('Thread load was not confirmed');
           if (compromised) { workspace.ownershipLost(); throw new Error('Thread ownership was lost'); }
           if (background) workspace.background(background.id, background.cancel);
-          this.catalog = await this.threads.list();
+          const current = this.catalog.find(t => t.id === key);
+          if (current) workspace.state.threads = [current];
+          else if (existsSync(file)) await this.updateThread(key, workspace);
           entry = { workspace, refs: 0, used: Date.now(), ownsLock: () => !compromised, releaseLock, unsubscribe: workspace.subscribe(() => {
             if (entry) entry.used = Date.now();
             this.refreshCatalog(workspace!);
@@ -256,7 +272,7 @@ export class Workspaces {
       entry.workspace = agent.workspace;
       entry.unsubscribe = agent.workspace.subscribe(() => { entry.used = Date.now(); this.refreshCatalog(agent.workspace); this.changed(agent.workspace); });
       entry.used = Date.now();
-      this.catalog = await this.threads.list();
+      await this.updateThread(id, agent.workspace);
       this.changed(agent.workspace);
     });
   }
@@ -267,7 +283,7 @@ export class Workspaces {
       await this.serial(async () => {
         const workspace = this.operationWorkspace(id);
         await workspace.rename(title);
-        this.catalog = await this.threads.list();
+        await this.updateThread(id, workspace);
         this.changed(workspace);
       });
     } finally { lease.release(); }
@@ -300,7 +316,7 @@ export class Workspaces {
         await this.takeovers.relinquished(id);
         await release();
         if (entry) { entry.unsubscribe(); this.entries.delete(id); }
-        this.catalog = await this.threads.list();
+        if (!existsSync(file)) this.catalog = this.catalog.filter(t => t.id !== id);
         if (!this.catalog.some(thread => thread.id === this.defaultId)) this.defaultId = this.catalog[0]?.id ?? '';
         this.changed();
       }
@@ -331,7 +347,8 @@ export class Workspaces {
       rmSync(join(this.threads.directory, '.nookframe', createHash('sha256').update(id).digest('hex')), { recursive: true, force: true });
       if (this.defaultId === id) this.defaultId = '';
     }
-    this.catalog = await this.threads.list();
+    const live = entry.workspace.state.threads.find(t => t.id === id);
+    if (live) this.catalog = this.catalog.map(t => t.id === id ? { id, title: live.title, updatedAt: live.updatedAt } : t);
     this.changed();
   }
   async close() {

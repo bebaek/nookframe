@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from 'node:fs';
+import fs, { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
@@ -30,6 +31,43 @@ function fixture() {
   const workspace = new Workspace(agent, join(dir, 'state'), undefined, store);
   return { dir, store, original, agent, workspace, async close() { await workspace.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
+
+test('persistent index reuses unchanged sessions and reconciles edits, replacements and removals', async t => {
+  const f = fixture();
+  try {
+    const second = f.store.create();
+    persistSession(second, f.dir, 'Unrelated session');
+    assert.equal((await f.store.list()).length, 2);
+    const reopened = new ThreadStore(f.store.directory, f.dir, join(f.dir, 'state'));
+    const stream = t.mock.method(fs, 'createReadStream');
+    syncBuiltinESMExports();
+    assert.equal((await reopened.list('igi "al ans"')).length, 1);
+    assert.equal((await reopened.list('or')).length, 1);
+    assert.equal(stream.mock.callCount(), 0);
+    const pi = SessionManager.open(f.original, f.store.directory, f.dir);
+    pi.appendSessionInfo('New label');
+    assert.equal((await reopened.list('label'))[0].title, 'New label');
+    assert.deepEqual(stream.mock.calls.map(call => call.arguments[0]), [f.original]);
+    writeFileSync(f.original, JSON.stringify({ type: 'session', id: 'foreign', cwd: '/other' }) + '\n');
+    rmSync(second);
+    assert.deepEqual(await reopened.list(), []);
+    assert.deepEqual(await reopened.list('label'), []);
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); await f.close(); }
+});
+
+test('a session replaced mid-read cannot publish the previous conversation', async t => {
+  const f = fixture();
+  try {
+    const open = fs.createReadStream;
+    t.mock.method(fs, 'createReadStream', (...args: Parameters<typeof open>) => {
+      const stream = open(...args);
+      stream.once('end', () => writeFileSync(f.original, JSON.stringify({ type: 'session', id: 'other', cwd: '/other' }) + '\n'));
+      return stream;
+    });
+    syncBuiltinESMExports();
+    assert.deepEqual(await f.store.list('original'), []);
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); await f.close(); }
+});
 
 test('thread search matches names and message text with bounded excerpts, preserving normal listing', async () => {
   const f = fixture();
