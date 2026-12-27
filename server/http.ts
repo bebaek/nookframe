@@ -484,9 +484,6 @@ export function createApp(workspace: Workspace | Workspaces, config: { externalR
             if (pool) {
               try {
                 if (command.threadId !== undefined && (typeof command.threadId !== 'string' || command.threadId.length > 255)) throw new Error('Invalid thread');
-                // Other slots or CLI sessions may have created threads while this client was offline.
-                // Refresh even for an empty selection or a resident workspace that needs no reload.
-                await pool.refreshThreadCatalog();
                 let requested = command.threadId;
                 if (command.startRequestId !== undefined) {
                   if (typeof command.startRequestId !== 'string' || command.startRequestId.length > 100) throw new Error('Invalid first-send request');
@@ -495,6 +492,8 @@ export function createApp(workspace: Workspace | Workspaces, config: { externalR
                   requested = await receipt;
                 }
                 const create = requested === '' && command.openNewChat === true;
+                // Reconnect discovers external Pi sessions; a new chat needs no history.
+                if (!create) await pool.refreshThreadCatalog();
                 if (create || requested !== '') {
                   const lease = await pool.connect(requested, create);
                   if (ws.readyState !== WebSocket.OPEN) { lease.release(); return; }
